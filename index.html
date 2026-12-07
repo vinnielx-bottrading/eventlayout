@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Kafka X · Event Layout</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌻</text></svg>">
 <style>
   :root{
     --bg:#f4f1ec; --panel:#fff; --line:#e6ded3; --ink:#2f2522; --muted:#7d6f68;
@@ -131,11 +132,11 @@
 <body>
 
 <header class="topbar">
-  <div class="brand"><i></i>KAFKA X <small>· Event Layout</small></div>
+  <div class="brand">🌻 KAFKA X <small>· Event Layout</small></div>
   <input id="layoutName" class="name-input" placeholder="Tên layout (VD: YEP 2026)" title="Tên này dùng làm tên file khi lưu">
   <span class="save-state" id="saveState"></span>
   <div class="stats" id="stats"></div>
-  <button class="btn" id="openBtn" title="Mở file layout đã lưu (Ctrl+O)">📂 Mở file</button>
+  <button class="btn" id="openBtn" title="Mở file .evl đã lưu (Ctrl+O)">📂 Mở file</button>
   <button class="btn primary" id="saveBtn" title="Lưu layout ra file (Ctrl+S)">💾 Lưu file</button>
   <div class="menu">
     <button class="btn" id="exportMenuBtn">Xuất ▾</button>
@@ -147,7 +148,7 @@
       <hr>
       <button data-act="reset">↺ Khôi phục mẫu mặc định</button>
     </div>
-    <input type="file" id="importFile" accept="application/json" hidden>
+    <input type="file" id="importFile" accept=".evl,.json" hidden>
   </div>
 </header>
 
@@ -225,7 +226,7 @@
 
 <div class="tooltip" id="tooltip"></div>
 <div class="toast" id="toast"></div>
-<div class="drop-hint" id="dropHint">Thả file layout vào đây để mở</div>
+<div class="drop-hint" id="dropHint">🌻 Thả file .evl vào đây để mở</div>
 
 
 <script>
@@ -723,7 +724,7 @@ $("importFile").addEventListener("change", (e) => { const f = e.target.files[0];
 // Trình duyệt khác: mỗi lần lưu tải về 1 file mới.
 let fileHandle = null;
 const canPick = "showSaveFilePicker" in window;
-const fileName = () => (state.name.trim() || "event-layout").replace(/[^\p{L}\p{N} _-]+/gu, "").trim().replace(/\s+/g, "-") + ".layout.json";
+const fileName = () => (state.name.trim() || "event-layout").replace(/[^\p{L}\p{N} _-]+/gu, "").trim().replace(/\s+/g, "-") + ".evl";
 
 function markDirty(v) {
   state.dirty = v;
@@ -737,15 +738,15 @@ async function saveFile(asNew = false) {
   try {
     if (canPick) {
       if (!fileHandle || asNew) {
-        fileHandle = await window.showSaveFilePicker({ suggestedName: fileName(), types: [{ description: "Layout sự kiện", accept: { "application/json": [".json"] } }] });
+        fileHandle = await window.showSaveFilePicker({ suggestedName: fileName(), types: [{ description: "Layout sự kiện (.evl)", accept: { "application/x-kafkax-evl": [".evl"] } }] });
       }
       const w = await fileHandle.createWritable(); await w.write(text); await w.close();
     } else {
-      download(new Blob([text], { type: "application/json" }), fileName());
+      download(new Blob([text], { type: "application/octet-stream" }), fileName());
     }
     markDirty(false); toast("Đã lưu " + (fileHandle ? fileHandle.name : fileName()));
   } catch (err) {
-    if (err.name !== "AbortError") { fileHandle = null; download(new Blob([text], { type: "application/json" }), fileName()); markDirty(false); toast("Đã tải file về máy"); }
+    if (err.name !== "AbortError") { fileHandle = null; download(new Blob([text], { type: "application/octet-stream" }), fileName()); markDirty(false); toast("Đã tải file về máy"); }
   }
 }
 
@@ -753,7 +754,7 @@ async function openFile() {
   if (state.dirty && !confirm("Layout hiện tại chưa lưu file. Vẫn mở file khác?")) return;
   if (canPick && window.showOpenFilePicker) {
     try {
-      const [h] = await window.showOpenFilePicker({ types: [{ description: "Layout sự kiện", accept: { "application/json": [".json"] } }] });
+      const [h] = await window.showOpenFilePicker({ types: [{ description: "Layout sự kiện (.evl)", accept: { "application/x-kafkax-evl": [".evl"], "application/json": [".json"] } }] });
       await openFromFile(await h.getFile(), h);
     } catch (err) { if (err.name !== "AbortError") $("importFile").click(); }
   } else $("importFile").click();
