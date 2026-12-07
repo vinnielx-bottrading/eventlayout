@@ -102,6 +102,12 @@
   .eq.sel{outline:4px solid rgba(42,122,120,.25)}
   .eq.dragging{z-index:20;cursor:grabbing}
 
+  .guide{position:absolute;z-index:15;pointer-events:none;background:#e0398a}
+  .guide.v{width:1px;top:0;bottom:0}.guide.h{height:1px;left:0;right:0}
+  .marquee{position:absolute;z-index:16;pointer-events:none;border:1.5px dashed var(--accent);background:rgba(192,102,43,.08)}
+  .tg{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--muted);cursor:pointer;user-select:none}
+  .align-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .align-grid .btn{text-align:left;font-size:12px;white-space:normal;min-width:0;padding:7px 8px}
   .mline{position:absolute;pointer-events:none;z-index:6}
   .mline.h{border-top:2px dashed var(--measure);height:0}
   .mline.v{border-left:2px dashed var(--measure);width:0}
@@ -210,6 +216,8 @@
   <section class="stage-wrap">
     <div class="canvas-bar">
       <span class="measure-info" id="measureInfo">Chọn 1 bàn để xem khoảng cách tới bàn gần nhất</span>
+      <label class="tg" title="Khi kéo, bàn tự hít thẳng hàng với bàn khác (giữ Alt để tắt tạm)"><input type="checkbox" id="snapToggle" checked> 🧲 Tự gióng</label>
+      <label class="tg" title="Bàn chỉ dừng ở các mốc 0.5m"><input type="checkbox" id="gridToggle"> Lưới 0.5m</label>
       <div class="zoom">
         <button class="btn sm" data-zoom="-">−</button>
         <span id="zoomLabel">100%</span>
@@ -254,7 +262,7 @@ const PRESETS = {
 };
 
 /* ==================== STATE ==================== */
-const state = { name: "", cfg: { ...DEFAULTS }, tables: [], eqs: [], sel: null, zoom: 1, copiedGuests: "", dirty: false };
+const state = { name: "", cfg: { ...DEFAULTS }, tables: [], eqs: [], sel: null, multi: new Set(), snap: true, grid: false, zoom: 1, copiedGuests: "", dirty: false };
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const num = (v, d) => (Number.isFinite(+v) && v !== "" ? +v : d);
@@ -283,7 +291,7 @@ function load(data) {
   state.tables = data.tables.map((t, i) => normTable({ ...t, x: t.x * f, y: t.y * f, company: t.company ?? t.companyName }, i + 1));
   state.eqs = (data.equipments || []).map((e) => normEq({ ...e, x: e.x * f, y: e.y * f, w: e.w ?? e.width, h: e.h ?? e.height }));
   state.name = data.name || "";
-  state.sel = null;
+  clearSel();
   return true;
 }
 function pick(o, keys) { const r = {}; keys.forEach((k) => { if (o[k] !== undefined) r[k] = o[k]; }); return r; }
@@ -344,7 +352,7 @@ function rebuildTables() {
     }
   });
   state.tables = next;
-  if (state.sel?.type === "table" && !next.some((t) => t.id === state.sel.id)) state.sel = null;
+  if (state.sel?.type === "table" && !next.some((t) => t.id === state.sel.id)) clearSel();
 }
 
 /* Đồng bộ ngược "số bàn từng hàng" sau khi thêm/xoá bàn lẻ */
@@ -361,7 +369,7 @@ function syncPatternFromTables() {
 
 /* Khoảng cách từ bàn đang chọn tới bàn gần nhất 4 phía (tính từ mép ghế) */
 function measurements() {
-  if (state.sel?.type !== "table") return [];
+  if (state.sel?.type !== "table" || isMulti()) return [];
   const base = state.tables.find((t) => t.id === state.sel.id); if (!base) return [];
   const R = foot() / 2, box = (t) => ({ t, l: t.x - R, r: t.x + R, tp: t.y - R, b: t.y + R });
   const B = box(base), best = {};
@@ -453,7 +461,7 @@ function renderEq(it) {
 function renderMeasures() {
   const ms = measurements(), info = $("measureInfo");
   info.textContent = ms.length ? "Khoảng trống: " + ms.map((m) => `${m.side} ${m2(m.d)}`).join(" · ")
-    : state.sel?.type === "table" ? "Bàn này không có bàn kề cùng hàng/cột" : "Chọn 1 bàn để xem khoảng cách tới bàn gần nhất";
+    : isMulti() ? `Đang chọn ${state.multi.size} bàn — dùng nút gióng ở cột phải` : state.sel?.type === "table" ? "Bàn này không có bàn kề cùng hàng/cột" : "Chọn 1 bàn để xem khoảng cách tới bàn gần nhất";
   ms.forEach((m) => {
     const line = el("div", "mline " + (m.h ? "h" : "v")), lab = el("div", "mlabel", m2(m.d));
     lab.title = "Đến " + m.peer;
@@ -480,7 +488,7 @@ function renderTableList() {
   state.tables.forEach((t) => {
     const full = t.guests.length >= t.seats, r = el("div", "li" + (isSel("table", t.id) ? " sel" : ""));
     r.innerHTML = `<span>${t.vip ? "⭐ " : ""}${esc(t.code)}${t.company ? " · " + esc(t.company) : ""}</span><span class="pill ${full ? "ok" : "warn"}">${t.guests.length}/${t.seats}</span>`;
-    r.onclick = () => select("table", t.id);
+    r.onclick = (ev) => select("table", t.id, ev.shiftKey || ev.ctrlKey || ev.metaKey);
     box.append(r);
   });
   state.eqs.forEach((e) => {
@@ -496,6 +504,17 @@ function renderInspector() {
   const box = $("inspector"), s = state.sel;
   const t = s?.type === "table" && state.tables.find((x) => x.id === s.id);
   const e = s?.type === "eq" && state.eqs.find((x) => x.id === s.id);
+  if (isMulti()) {
+    const L = selectedTables();
+    box.innerHTML = `
+      <div><h3>Đã chọn ${L.length} bàn</h3><div class="meta">${L.map((x) => esc(x.code)).join(", ")}</div></div>
+      <div class="align-grid">${ALIGN_BUTTONS}</div>
+      <p class="hint">Kéo một bàn bất kỳ trong nhóm để di chuyển cả nhóm. Phím mũi tên dịch 0.1m (giữ Shift: 0.5m).<br>"Lối đi chuẩn" lấy theo ô Lối đi giữa bàn / giữa hàng ở cột trái.</p>
+      <button class="btn sm" id="mClear">Bỏ chọn</button>`;
+    box.querySelectorAll("[data-align]").forEach((b) => (b.onclick = () => alignTables(b.dataset.align)));
+    $("mClear").onclick = () => { clearSel(); render(); };
+    return;
+  }
   if (t) {
     box.innerHTML = `
       <div><h3>${esc(t.code)} <span class="badge">${t.guests.length} / ${t.seats}</span></h3>
@@ -513,7 +532,10 @@ function renderInspector() {
         <button class="btn sm" id="iClear">Xóa DS khách</button>
         <button class="btn sm" id="iAdd">+ Bàn cùng hàng</button>
         <button class="btn sm danger" id="iDel">Xóa bàn</button>
-      </div>`;
+      </div>
+      <div class="row"><button class="btn sm" id="iRow">Chọn cả hàng ${t.row} để gióng</button>${t.moved ? '<button class="btn sm" id="iAuto">↺ Về vị trí tự động</button>' : ""}</div>`;
+    $("iRow").onclick = () => selectMany(state.tables.filter((x) => x.row === t.row).map((x) => x.id));
+    if ($("iAuto")) $("iAuto").onclick = () => alignTables("auto");
     const apply = () => {
       t.code = $("iCode").value.trim() || t.code;
       const ns = clamp(num($("iSeats").value, t.seats), 2, 20); if (ns !== t.seats) t.customSeats = true; t.seats = ns;
@@ -554,38 +576,119 @@ function renderInspector() {
     ["eName", "eW", "eH", "eIcon", "eColor", "eNote"].forEach((id) => $(id).addEventListener("change", apply));
     $("eRot").onclick = () => { [e.w, e.h] = [e.h, e.w]; render(); save(); };
     $("eDup").onclick = () => { const c = normEq({ ...e, id: null, x: e.x + .8, y: e.y + .8 }); state.eqs.push(c); select("eq", c.id); save(); };
-    $("eDel").onclick = () => { state.eqs = state.eqs.filter((x) => x.id !== e.id); state.sel = null; render(); save(); toast("Đã xóa " + e.name); };
+    $("eDel").onclick = () => { state.eqs = state.eqs.filter((x) => x.id !== e.id); clearSel(); render(); save(); toast("Đã xóa " + e.name); };
   } else {
-    box.innerHTML = `<div class="empty">👆 Bấm vào một <b>bàn</b> hoặc <b>công cụ</b> trên sơ đồ để chỉnh sửa.<br><br>Kéo thả để di chuyển · Rê chuột lên bàn để xem nhanh khách.</div>`;
+    box.innerHTML = `<div class="empty">👆 Bấm vào một <b>bàn</b> hoặc <b>công cụ</b> trên sơ đồ để chỉnh sửa.<br><br>Kéo thả để di chuyển · Rê chuột lên bàn để xem nhanh khách.<br><br><b>Gióng nhiều bàn:</b> kéo khung chọn trên vùng trống, hoặc Shift + bấm từng bàn.</div>`;
   }
 }
 const optIcons = (v) => ICONS.map(([i, n]) => `<option value="${i}" ${i === v ? "selected" : ""}>${i} ${n}</option>`).join("");
 const optColors = (v) => COLORS.map(([c, n]) => `<option value="${c}" ${c === v ? "selected" : ""}>${n}</option>`).join("");
 
 /* ==================== TƯƠNG TÁC ==================== */
-const isSel = (type, id) => state.sel?.type === type && state.sel.id === id;
-function select(type, id) { state.sel = { type, id }; render(); }
+function clearSel() { state.sel = null; state.multi.clear(); }
+const isMulti = () => state.multi.size >= 2;
+const isSel = (type, id) => (type === "table" && isMulti()) ? state.multi.has(id) : (state.sel?.type === type && state.sel.id === id);
+const selectedTables = () => isMulti() ? state.tables.filter((t) => state.multi.has(t.id)) : state.tables.filter((t) => state.sel?.type === "table" && t.id === state.sel.id);
+function select(type, id, add = false) {
+  if (add && type === "table") {
+    if (!isMulti() && state.sel?.type === "table") state.multi.add(state.sel.id);
+    state.multi.has(id) ? state.multi.delete(id) : state.multi.add(id);
+    if (state.multi.size === 1) { const only = [...state.multi][0]; state.multi.clear(); state.sel = { type, id: only }; }
+    else if (state.multi.size === 0) state.sel = null;
+    else state.sel = { type, id };
+  } else { state.multi.clear(); state.sel = { type, id }; }
+  render();
+}
+function selectMany(ids) {
+  state.multi = new Set(ids);
+  if (state.multi.size === 1) { state.sel = { type: "table", id: ids[0] }; state.multi.clear(); }
+  else state.sel = state.multi.size ? { type: "table", id: ids[0] } : null;
+  render();
+}
 
 function startDrag(ev, type, obj, node, w, h) {
   if (ev.button !== 0) return;
   ev.preventDefault(); hideTip();
-  const sx = ev.clientX, sy = ev.clientY, ox = obj.x, oy = obj.y, r = room();
+  const add = ev.shiftKey || ev.ctrlKey || ev.metaKey;
+  const sx = ev.clientX, sy = ev.clientY, r = room(), F = foot();
+  // Kéo cả nhóm nếu bàn đang nằm trong nhóm được chọn
+  const group = (type === "table" && isMulti() && state.multi.has(obj.id)) ? selectedTables() : [obj];
+  const items = group.map((g) => ({ g, ox: g.x, oy: g.y, w: type === "table" ? F : g.w, h: type === "table" ? F : g.h,
+    node: g === obj ? node : roomEl.querySelector(`[data-id="${g.id}"]`) }));
+  const base = items.find((it) => it.g === obj);
+  const inGroup = new Set(group.map((g) => g.id));
+  // Mốc gióng: tâm các bàn/công cụ khác + trục giữa phòng
+  const others = [...state.tables, ...state.eqs].filter((o) => !inGroup.has(o.id));
+  const xs = [r.w / 2, ...others.map((o) => o.x)], ys = others.map((o) => o.y);
+  const nearest = (v, list, thr) => { let best = null; list.forEach((c) => { const d = Math.abs(c - v); if (d <= thr && (!best || d < best.d)) best = { c, d }; }); return best; };
   let moved = false;
-  node.classList.add("dragging");
   const onMove = (e) => {
-    const dx = (e.clientX - sx) / (PX * state.zoom), dy = (e.clientY - sy) / (PX * state.zoom);
     if (!moved && Math.hypot(e.clientX - sx, e.clientY - sy) < 4) return;
-    moved = true;
-    obj.x = clamp(ox + dx, w / 2, r.w - w / 2); obj.y = clamp(oy + dy, h / 2, r.h - h / 2);
-    node.style.left = (obj.x - w / 2) * PX + "px"; node.style.top = (obj.y - h / 2) * PX + "px";
+    if (!moved) { moved = true; items.forEach((it) => it.node?.classList.add("dragging")); }
+    let nx = base.ox + (e.clientX - sx) / (PX * state.zoom);
+    let ny = base.oy + (e.clientY - sy) / (PX * state.zoom);
+    let gx = null, gy = null;
+    if (state.snap && !e.altKey) {
+      const thr = 10 / (PX * state.zoom);
+      const bx = nearest(nx, xs, thr), by = nearest(ny, ys, thr);
+      if (bx) nx = gx = bx.c;
+      if (by) ny = gy = by.c;
+    }
+    if (state.grid) { if (gx == null) nx = Math.round(nx * 2) / 2; if (gy == null) ny = Math.round(ny * 2) / 2; }
+    let dx = nx - base.ox, dy = ny - base.oy;
+    items.forEach((it) => {   // giữ cả nhóm nằm trong phòng
+      dx = clamp(dx, it.w / 2 - it.ox, r.w - it.w / 2 - it.ox);
+      dy = clamp(dy, it.h / 2 - it.oy, r.h - it.h / 2 - it.oy);
+    });
+    items.forEach((it) => {
+      it.g.x = it.ox + dx; it.g.y = it.oy + dy;
+      if (it.node) { it.node.style.left = (it.g.x - it.w / 2) * PX + "px"; it.node.style.top = (it.g.y - it.h / 2) * PX + "px"; }
+    });
+    drawGuides(gx != null && Math.abs(base.ox + dx - gx) < 1e-6 ? gx : null, gy != null && Math.abs(base.oy + dy - gy) < 1e-6 ? gy : null);
   };
   const onUp = () => {
     window.removeEventListener("pointermove", onMove); window.removeEventListener("pointerup", onUp);
-    if (moved && type === "table") obj.moved = true;
-    state.sel = { type, id: obj.id }; render(); if (moved) save();
+    if (!moved) return select(type, obj.id, add);
+    if (type === "table") group.forEach((g) => (g.moved = true));
+    if (group.length === 1) { state.multi.clear(); state.sel = { type, id: obj.id }; }
+    render(); save();
   };
   window.addEventListener("pointermove", onMove); window.addEventListener("pointerup", onUp);
 }
+function drawGuides(x, y) {
+  roomEl.querySelectorAll(".guide").forEach((g) => g.remove());
+  if (x != null) { const g = el("div", "guide v"); g.style.left = x * PX + "px"; roomEl.append(g); }
+  if (y != null) { const g = el("div", "guide h"); g.style.top = y * PX + "px"; roomEl.append(g); }
+}
+
+/* ---------- Gióng / căn đều nhóm bàn ---------- */
+function alignTables(kind) {
+  const L = selectedTables(); if (!L.length || (L.length < 2 && !["center", "auto"].includes(kind))) return;
+  const r = room(), F = foot(), mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+  const byX = [...L].sort((a, b) => a.x - b.x), byY = [...L].sort((a, b) => a.y - b.y);
+  const step = F + num(state.cfg.tableGap, 1.6), rstep = F + num(state.cfg.rowGap, 1.6);
+  const msg = {
+    row() { const y = mean(L.map((t) => t.y)); L.forEach((t) => (t.y = y)); return "Đã gióng thẳng hàng ngang"; },
+    col() { const x = mean(L.map((t) => t.x)); L.forEach((t) => (t.x = x)); return "Đã gióng thẳng cột dọc"; },
+    distH() { const a = byX[0].x, b = byX.at(-1).x; byX.forEach((t, i) => (t.x = a + (b - a) * i / (byX.length - 1))); return "Đã giãn đều theo chiều ngang"; },
+    distV() { const a = byY[0].y, b = byY.at(-1).y; byY.forEach((t, i) => (t.y = a + (b - a) * i / (byY.length - 1))); return "Đã giãn đều theo chiều dọc"; },
+    gapH() { const c = mean(L.map((t) => t.x)), y = mean(L.map((t) => t.y)); byX.forEach((t, i) => { t.x = c + (i - (byX.length - 1) / 2) * step; t.y = y; }); return `Đã xếp thành hàng, lối đi ${num(state.cfg.tableGap, 1.6)}m`; },
+    gapV() { const c = mean(L.map((t) => t.y)), x = mean(L.map((t) => t.x)); byY.forEach((t, i) => { t.y = c + (i - (byY.length - 1) / 2) * rstep; t.x = x; }); return `Đã xếp thành cột, lối đi ${num(state.cfg.rowGap, 1.6)}m`; },
+    center() { const c = (byX[0].x + byX.at(-1).x) / 2, d = r.w / 2 - c; L.forEach((t) => (t.x += d)); return "Đã đưa vào giữa phòng"; },
+    auto() { L.forEach((t) => (t.moved = false)); placeTables(); return "Đã trả về vị trí tự động"; }
+  }[kind]();
+  L.forEach((t) => { t.x = clamp(t.x, F / 2, r.w - F / 2); t.y = clamp(t.y, F / 2, r.h - F / 2); if (kind !== "auto") t.moved = true; });
+  render(); save(); toast(msg);
+}
+const ALIGN_BUTTONS = `
+  <button class="btn" data-align="row">═ Thẳng hàng ngang</button>
+  <button class="btn" data-align="col">║ Thẳng cột dọc</button>
+  <button class="btn" data-align="distH">↔ Giãn đều ngang</button>
+  <button class="btn" data-align="distV">↕ Giãn đều dọc</button>
+  <button class="btn" data-align="gapH">⇹ Hàng theo lối đi chuẩn</button>
+  <button class="btn" data-align="gapV">⇳ Cột theo lối đi chuẩn</button>
+  <button class="btn" data-align="center">⊕ Canh giữa phòng</button>
+  <button class="btn" data-align="auto">↺ Về vị trí tự động</button>`;
 
 function addTable(sourceId) {
   const src = state.tables.find((t) => t.id === sourceId);
@@ -599,7 +702,7 @@ function removeTable(id) {
   const t = state.tables.find((x) => x.id === id);
   if (t.guests.length && !confirm(`${t.code} đang có ${t.guests.length} khách. Vẫn xóa?`)) return;
   state.tables = state.tables.filter((x) => x.id !== id);
-  syncPatternFromTables(); state.sel = null; render(); save(); toast("Đã xóa " + t.code);
+  syncPatternFromTables(); clearSel(); render(); save(); toast("Đã xóa " + t.code);
 }
 function addEq(spec) {
   const r = room(), n = state.eqs.length;
@@ -659,7 +762,30 @@ document.querySelectorAll("[data-zoom]").forEach((b) => b.addEventListener("clic
   if (z === "fit") fitZoom(); else state.zoom = clamp(+(state.zoom + (z === "+" ? .1 : -.1)).toFixed(2), .3, 2);
   render();
 }));
-$("room").addEventListener("pointerdown", (e) => { if (e.target === roomEl && state.sel) { state.sel = null; render(); } });
+roomEl.addEventListener("pointerdown", (e) => {
+  if (e.target !== roomEl || e.button !== 0) return;
+  const rect = roomEl.getBoundingClientRect(), k = PX * state.zoom;
+  const p0 = { x: (e.clientX - rect.left) / k, y: (e.clientY - rect.top) / k };
+  const keep = (e.shiftKey || e.ctrlKey || e.metaKey) ? selectedTables().map((t) => t.id) : [];
+  const box = el("div", "marquee"); let dragged = false, R = null;
+  const onMove = (ev) => {
+    const p = { x: (ev.clientX - rect.left) / k, y: (ev.clientY - rect.top) / k };
+    if (!dragged && Math.hypot(p.x - p0.x, p.y - p0.y) * k < 5) return;
+    if (!dragged) { dragged = true; roomEl.append(box); }
+    R = { l: Math.min(p.x, p0.x), t: Math.min(p.y, p0.y), r: Math.max(p.x, p0.x), b: Math.max(p.y, p0.y) };
+    pos(box, R.l, R.t, R.r - R.l, R.b - R.t);
+  };
+  const onUp = () => {
+    window.removeEventListener("pointermove", onMove); window.removeEventListener("pointerup", onUp);
+    if (!dragged) { clearSel(); return render(); }
+    const ids = state.tables.filter((t) => t.x >= R.l && t.x <= R.r && t.y >= R.t && t.y <= R.b).map((t) => t.id);
+    selectMany([...new Set([...keep, ...ids])]);
+    if (ids.length) toast(`Đã chọn ${selectedTables().length} bàn`);
+  };
+  window.addEventListener("pointermove", onMove); window.addEventListener("pointerup", onUp);
+});
+$("snapToggle").onchange = (e) => (state.snap = e.target.checked);
+$("gridToggle").onchange = (e) => (state.grid = e.target.checked);
 
 /* ==================== XUẤT FILE ==================== */
 function buildSvg() {
@@ -710,7 +836,7 @@ const actions = {
   saveAs() { saveFile(true); },
   reset() {
     if (!confirm("Xóa toàn bộ layout hiện tại và quay về mẫu mặc định?")) return;
-    state.cfg = { ...DEFAULTS }; state.tables = []; state.eqs = []; state.sel = null; state.name = ""; fileHandle = null; $("layoutName").value = "";
+    state.cfg = { ...DEFAULTS }; state.tables = []; state.eqs = []; clearSel(); state.name = ""; fileHandle = null; $("layoutName").value = "";
     writeCfgInputs(); rebuildTables(); placeTables(true); render(); save(); toast("Đã khôi phục mẫu mặc định");
   }
 };
@@ -794,11 +920,24 @@ document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveFile(e.shiftKey); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") { e.preventDefault(); openFile(); return; }
   if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
-  if (e.key === "Escape" && state.sel) { state.sel = null; render(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") { e.preventDefault(); return selectMany(state.tables.map((t) => t.id)); }
+  if (e.key === "Escape" && state.sel) { clearSel(); render(); }
+  const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (arrows && state.sel) {
+    e.preventDefault();
+    const st = e.shiftKey ? .5 : .1, r = room(), F = foot(), isEq = state.sel.type === "eq";
+    const list = isEq ? state.eqs.filter((x) => x.id === state.sel.id) : selectedTables();
+    list.forEach((o) => {
+      const w = isEq ? o.w : F, h = isEq ? o.h : F;
+      o.x = clamp(o.x + arrows[0] * st, w / 2, r.w - w / 2); o.y = clamp(o.y + arrows[1] * st, h / 2, r.h - h / 2);
+      if (!isEq) o.moved = true;
+    });
+    render(); save(); return;
+  }
   if ((e.key === "Delete" || e.key === "Backspace") && state.sel) {
     e.preventDefault();
     if (state.sel.type === "table") removeTable(state.sel.id);
-    else { state.eqs = state.eqs.filter((x) => x.id !== state.sel.id); state.sel = null; render(); save(); }
+    else { state.eqs = state.eqs.filter((x) => x.id !== state.sel.id); clearSel(); render(); save(); }
   }
 });
 
