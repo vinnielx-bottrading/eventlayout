@@ -415,6 +415,12 @@ function render() {
   renderStats(); renderTableList(); renderInspector();
   $("zoomLabel").textContent = Math.round(state.zoom * 100) + "%";
 }
+/* Góc đặt ghế: bàn VIP ≤ 8 ghế → chỉ xếp nửa vòng phía sau, khách ngồi quay mặt về sân khấu */
+const halfRound = (t) => t.vip && t.seats <= 8;
+function seatAngle(t, i) {
+  if (halfRound(t)) return Math.PI * (i + 0.5) / t.seats;      // nửa dưới (sân khấu ở phía trên)
+  return (Math.PI * 2 / t.seats) * i - Math.PI / 2;
+}
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 function pos(e, x, y, w, h) { Object.assign(e.style, { left: x * PX + "px", top: y * PX + "px", width: w * PX + "px", height: h * PX + "px" }); }
 
@@ -428,7 +434,7 @@ function renderTable(t) {
   b.append(c);
   const filled = t.guests.length, R = size / 2 - 7;
   for (let i = 0; i < t.seats; i++) {
-    const a = (Math.PI * 2 / t.seats) * i - Math.PI / 2, s = el("div", "seat" + (i < filled ? " on" : ""));
+    const a = seatAngle(t, i), s = el("div", "seat" + (i < filled ? " on" : ""));
     s.style.left = size / 2 + Math.cos(a) * R + "px"; s.style.top = size / 2 + Math.sin(a) * R + "px"; b.append(s);
   }
   if (t.vip) b.append(el("div", "tag vip", "VIP"));
@@ -518,7 +524,7 @@ function renderInspector() {
   if (t) {
     box.innerHTML = `
       <div><h3>${esc(t.code)} <span class="badge">${t.guests.length} / ${t.seats}</span></h3>
-      <div class="meta">Hàng ${t.row} · Vị trí ${t.order}${t.moved ? " · đã kéo tay" : ""}</div></div>
+      <div class="meta">Hàng ${t.row} · Vị trí ${t.order}${t.moved ? " · đã kéo tay" : ""}${halfRound(t) ? " · ghế xếp nửa bàn hướng sân khấu" : ""}</div></div>
       <div class="grid2">
         <label class="f">Tên bàn<input id="iCode" value="${esc(t.code)}"></label>
         <label class="f">Số ghế<input id="iSeats" type="number" min="2" max="20" value="${t.seats}"></label>
@@ -794,7 +800,7 @@ function buildSvg() {
   const txt = (x, y, s, fs, fill, extra = "") => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${fs}" font-weight="800" text-anchor="middle" fill="${fill}" ${extra}>${esc(s)}</text>`;
   const tables = state.tables.map((t) => {
     const cx = t.x * PX, cy = t.y * PX, R = F * PX / 2 - 7;
-    const seats = Array.from({ length: t.seats }, (_, i) => { const a = Math.PI * 2 / t.seats * i - Math.PI / 2; return `<circle cx="${(cx + Math.cos(a) * R).toFixed(1)}" cy="${(cy + Math.sin(a) * R).toFixed(1)}" r="6" fill="${i < t.guests.length ? "#2a9d6b" : "#3a2d2a"}" stroke="#f4e7dc" stroke-width="2"/>`; }).join("");
+    const seats = Array.from({ length: t.seats }, (_, i) => { const a = seatAngle(t, i); return `<circle cx="${(cx + Math.cos(a) * R).toFixed(1)}" cy="${(cy + Math.sin(a) * R).toFixed(1)}" r="6" fill="${i < t.guests.length ? "#2a9d6b" : "#3a2d2a"}" stroke="#f4e7dc" stroke-width="2"/>`; }).join("");
     return `<g>${seats}<circle cx="${cx}" cy="${cy}" r="${core}" fill="url(#${t.vip ? "gv" : "gt"})" stroke="#f6dbbf" stroke-width="2"/>${txt(cx, cy + 4, t.code, 11, "#fff8f2")}${t.vip ? txt(cx, cy - F * PX / 2 - 3, "VIP", 9, "#5b3b04") : ""}${t.company ? txt(cx, cy + F * PX / 2 + 11, t.company, 9, "#6b4b3a") : ""}</g>`;
   }).join("");
   const eqs = state.eqs.map((e) => `<g><rect x="${(e.x - e.w / 2) * PX}" y="${(e.y - e.h / 2) * PX}" width="${e.w * PX}" height="${e.h * PX}" rx="10" fill="${e.color}22" stroke="${e.color}" stroke-width="2"/>${e.h * PX >= 40 && e.w * PX >= 60 ? txt(e.x * PX, e.y * PX + 1, e.icon + " " + e.name, 11, e.color) + txt(e.x * PX, e.y * PX + 13, `${e.w.toFixed(1)}×${e.h.toFixed(1)}m`, 9, e.color) : txt(e.x * PX, e.y * PX + 5, e.icon, 13, e.color) + txt(e.x * PX, (e.y + e.h / 2) * PX + 11, `${e.name} ${e.w.toFixed(1)}×${e.h.toFixed(1)}m`, 9, e.color)}</g>`).join("");
