@@ -171,6 +171,7 @@
           <label class="f">Sâu sân khấu (m)<input data-cfg="stageDepth" type="number" min="1" step="0.5"></label>
           <label class="f">Rộng màn LED (m)<input data-cfg="ledWidth" type="number" min="1" step="0.5"></label>
           <label class="f">SK → hàng 1 (m)<input data-cfg="stageGap" type="number" min="0.5" step="0.1"></label>
+          <label class="f">SK cách tường sau (m)<input data-cfg="stageTop" type="number" min="0.5" step="0.1"></label>
         </div>
       </div>
     </details>
@@ -244,15 +245,17 @@
 /* ==================== CẤU HÌNH ==================== */
 const PX = 30;                         // pixel / mét
 const STORAGE_KEY = "kafkax-event-layout-v2";
-const LED_TOP = 0.6, STAGE_TOP = 1.4;  // vị trí LED và sân khấu tính từ tường (m)
+// Sân khấu cách tường sau "stageTop" m; màn LED nằm ngay sau sân khấu
+const stageTopM = () => clamp(num(state.cfg.stageTop, 1.4), 0.5, 10);
+const ledTopM = () => Math.max(0.05, stageTopM() - 0.55);
 const CHAIR = 0.55;                    // phần ghế nhô ra quanh bàn (m)
 
 const DEFAULTS = {
-  roomWidth: 24, roomHeight: 36, stageWidth: 8, stageDepth: 3, ledWidth: 6, stageGap: 2.5,
+  roomWidth: 24, roomHeight: 36, stageWidth: 8, stageDepth: 3, ledWidth: 6, stageTop: 1.4, stageGap: 2.5,
   rowPattern: "4,4,4,4,4,5", seatsPerTable: 10, vipCount: 2,
   tableDiameter: 1.8, tableGap: 1.6, rowGap: 1.6
 };
-const ICONS = [["📦","Thùng / vật dụng"],["🎧","Âm thanh"],["💡","Ánh sáng"],["🛎️","Check-in"],["📸","Photobooth"],["🪧","Banner"],["🎤","Micro"],["🔊","Loa"],["🖥️","Màn hình"],["🎀","Trang trí"],["🍸","Bar / buffet"],["🚶","Lối đi"]];
+const ICONS = [["📦","Thùng / vật dụng"],["🎧","Âm thanh"],["💡","Ánh sáng"],["🛎️","Check-in"],["📸","Photobooth"],["🪧","Banner"],["🎤","Micro"],["🔊","Loa"],["🖥️","Màn hình"],["🎀","Trang trí"],["🍸","Bar / buffet"],["🚶","Lối đi"],["🚪","Cửa ra vào"],["🎁","Quà tặng"],["🏆","Cúp / vinh danh"],["🏛️","Cột / tường"]];
 const COLORS = [["#2a7a78","Xanh ngọc"],["#8a5cf6","Tím"],["#d97706","Cam"],["#2563eb","Xanh dương"],["#be185d","Hồng đậm"],["#475569","Xám xanh"]];
 const PRESETS = {
   "Âm thanh ánh sáng": [["Loa trái",.8,.8,"🔊","#8a5cf6"],["Loa phải",.8,.8,"🔊","#8a5cf6"],["Bàn mixer",1.8,.8,"🎧","#475569"],["Cụm đèn",1.2,.8,"💡","#d97706"]],
@@ -316,7 +319,7 @@ function normEq(e) {
 /* ==================== HÌNH HỌC ==================== */
 const foot = () => num(state.cfg.tableDiameter, 1.8) + CHAIR * 2;   // đường kính tính cả ghế
 const room = () => ({ w: clamp(num(state.cfg.roomWidth, 24), 8, 120), h: clamp(num(state.cfg.roomHeight, 36), 8, 200) });
-const stageBottom = () => STAGE_TOP + clamp(num(state.cfg.stageDepth, 3), 1, 15);
+const stageBottom = () => stageTopM() + clamp(num(state.cfg.stageDepth, 3), 1, 15);
 
 function parsePattern() {
   const parts = String(state.cfg.rowPattern || "").split(",").map((s) => parseInt(s, 10)).filter((n) => n > 0);
@@ -399,15 +402,15 @@ function render() {
   $("roomScale").style.width = r.w * PX * state.zoom + "px";
   $("roomScale").style.height = r.h * PX * state.zoom + "px";
   roomEl.style.transform = `scale(${state.zoom})`; roomEl.style.transformOrigin = "0 0";
-  roomEl.innerHTML = `<div class="room-label">BALLROOM ${r.w}m × ${r.h}m</div>`;
+  roomEl.innerHTML = `<div class="room-label">${r.w}m × ${r.h}m</div>`;
 
   const led = el("div", "led", "LED SCREEN");
   const lw = clamp(num(state.cfg.ledWidth, 6), 1, r.w);
-  pos(led, (r.w - lw) / 2, LED_TOP, lw, .45); roomEl.append(led);
+  pos(led, (r.w - lw) / 2, ledTopM(), lw, .45); roomEl.append(led);
 
   const sw = clamp(num(state.cfg.stageWidth, 8), 2, r.w);
   const stg = el("div", "stagebox", "MAIN STAGE");
-  pos(stg, (r.w - sw) / 2, STAGE_TOP, sw, stageBottom() - STAGE_TOP); roomEl.append(stg);
+  pos(stg, (r.w - sw) / 2, stageTopM(), sw, stageBottom() - stageTopM()); roomEl.append(stg);
 
   state.tables.forEach(renderTable);
   state.eqs.forEach(renderEq);
@@ -797,7 +800,7 @@ $("gridToggle").onchange = (e) => (state.grid = e.target.checked);
 /* ==================== XUẤT FILE ==================== */
 function buildSvg() {
   const r = room(), W = r.w * PX, H = r.h * PX, F = foot(), core = num(state.cfg.tableDiameter, 1.8) * PX / 2;
-  const lw = clamp(num(state.cfg.ledWidth, 6), 1, r.w) * PX, sw = clamp(num(state.cfg.stageWidth, 8), 2, r.w) * PX, sh = (stageBottom() - STAGE_TOP) * PX;
+  const lw = clamp(num(state.cfg.ledWidth, 6), 1, r.w) * PX, sw = clamp(num(state.cfg.stageWidth, 8), 2, r.w) * PX, sh = (stageBottom() - stageTopM()) * PX;
   const txt = (x, y, s, fs, fill, extra = "") => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${fs}" font-weight="800" text-anchor="middle" fill="${fill}" ${extra}>${esc(s)}</text>`;
   const tables = state.tables.map((t) => {
     const cx = t.x * PX, cy = t.y * PX, R = F * PX / 2 - 7;
@@ -805,7 +808,7 @@ function buildSvg() {
     return `<g>${seats}<circle cx="${cx}" cy="${cy}" r="${core}" fill="url(#${t.vip ? "gv" : "gt"})" stroke="#f6dbbf" stroke-width="2"/>${txt(cx, cy + 4, t.code, 11, "#fff8f2")}${t.vip ? txt(cx, cy - F * PX / 2 - 3, "VIP", 9, "#5b3b04") : ""}${t.company ? txt(cx, cy + F * PX / 2 + 11, t.company, 9, "#6b4b3a") : ""}</g>`;
   }).join("");
   const eqs = state.eqs.map((e) => `<g><rect x="${(e.x - e.w / 2) * PX}" y="${(e.y - e.h / 2) * PX}" width="${e.w * PX}" height="${e.h * PX}" rx="10" fill="${e.color}22" stroke="${e.color}" stroke-width="2"/>${e.h * PX >= 40 && e.w * PX >= 60 ? txt(e.x * PX, e.y * PX + 1, e.icon + " " + e.name, 11, e.color) + txt(e.x * PX, e.y * PX + 13, `${e.w.toFixed(1)}×${e.h.toFixed(1)}m`, 9, e.color) : e.h * PX >= 80 ? txt(e.x * PX, e.y * PX, e.icon + " " + e.name, 11, e.color, `transform="rotate(-90 ${e.x * PX} ${e.y * PX})" dominant-baseline="middle"`)
-      : txt(e.x * PX, e.y * PX + 5, e.icon, 13, e.color) + txt(e.x * PX, (e.y + e.h / 2) * PX + 11, `${e.name} ${e.w.toFixed(1)}×${e.h.toFixed(1)}m`, 9, e.color)}</g>`).join("");
+      : txt(e.x * PX, e.y * PX + 5, e.icon, 13, e.color) + (e.y - e.h / 2 < 0.6 ? "" : txt(e.x * PX, (e.y + e.h / 2 > r.h - 0.6 ? (e.y - e.h / 2) * PX - 4 : (e.y + e.h / 2) * PX + 11), `${e.name} ${e.w.toFixed(1)}×${e.h.toFixed(1)}m`, 9, e.color))}</g>`).join("");
   // Đường đo nằm gọn trong khe giữa 2 bàn liền kề (ngang tâm bàn) — không đè lên ghế; số mét ghi ở dòng tiêu đề
   const halo = 'paint-order="stroke" stroke="#fffaf3" stroke-width="3"';
   let minRow = Infinity;
@@ -835,10 +838,10 @@ function buildSvg() {
 <defs><radialGradient id="gt" cx="35%" cy="35%"><stop offset="0" stop-color="#d78f52"/><stop offset=".68" stop-color="#b56f37"/><stop offset="1" stop-color="#8b4a20"/></radialGradient>
 <radialGradient id="gv" cx="35%" cy="35%"><stop offset="0" stop-color="#f4c66f"/><stop offset=".72" stop-color="#cd8e24"/><stop offset="1" stop-color="#8a5408"/></radialGradient></defs>
 <rect x="0" y="-30" width="${W}" height="${H + 30}" fill="#ffffff"/>
-<text x="0" y="-10" font-size="13" font-weight="800" fill="#7d6f68">BALLROOM ${r.w}m × ${r.h}m · ${state.tables.length} bàn · ${state.tables.reduce((s, t) => s + t.seats, 0)} ghế${Number.isFinite(minRow) ? ` · lối đi giữa bàn cùng hàng ≥ ${m2(minRow)}` : ""}${Number.isFinite(minAny) ? ` · khe hẹp nhất ${m2(Math.max(0, minAny))}` : ""}</text>
+<text x="0" y="-10" font-size="13" font-weight="800" fill="#7d6f68">${r.w}m × ${r.h}m · ${state.tables.length} bàn · ${state.tables.reduce((s, t) => s + t.seats, 0)} ghế${Number.isFinite(minRow) ? ` · lối đi giữa bàn cùng hàng ≥ ${m2(minRow)}` : ""}${Number.isFinite(minAny) ? ` · khe hẹp nhất ${m2(Math.max(0, minAny))}` : ""}</text>
 <rect x="1" y="1" width="${W - 2}" height="${H - 2}" rx="14" fill="#fffaf3" stroke="#c6a98a" stroke-width="2" stroke-dasharray="8 6"/>
-<rect x="${(W - lw) / 2}" y="${LED_TOP * PX}" width="${lw}" height="${.45 * PX}" rx="6" fill="#2f3347"/>${txt(W / 2, LED_TOP * PX + 10, "LED SCREEN", 9, "#fff")}
-<rect x="${(W - sw) / 2}" y="${STAGE_TOP * PX}" width="${sw}" height="${sh}" rx="12" fill="#e6d5c4" stroke="#b99774"/>${txt(W / 2, STAGE_TOP * PX + sh / 2 + 5, "MAIN STAGE", 14, "#5b4636")}
+<rect x="${(W - lw) / 2}" y="${ledTopM() * PX}" width="${lw}" height="${.45 * PX}" rx="6" fill="#2f3347"/>${txt(W / 2, ledTopM() * PX + 10, "LED SCREEN", 9, "#fff")}
+<rect x="${(W - sw) / 2}" y="${stageTopM() * PX}" width="${sw}" height="${sh}" rx="12" fill="#e6d5c4" stroke="#b99774"/>${txt(W / 2, stageTopM() * PX + sh / 2 + 5, "MAIN STAGE", 14, "#5b4636")}
 ${stageGapLine}${tables}${gaps}${eqs}</svg>`;
 }
 function download(blob, name) { const u = URL.createObjectURL(blob), a = document.createElement("a"); a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); }
