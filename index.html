@@ -252,7 +252,7 @@ const DEFAULTS = {
   rowPattern: "4,4,4,4,4,5", seatsPerTable: 10, vipCount: 2,
   tableDiameter: 1.8, tableGap: 1.6, rowGap: 1.6
 };
-const ICONS = [["📦","Thùng / vật dụng"],["🎧","Âm thanh"],["💡","Ánh sáng"],["🛎️","Check-in"],["📸","Photobooth"],["🪧","Banner"],["🎤","Micro"],["🔊","Loa"],["🖥️","Màn hình"],["🎀","Trang trí"],["🍸","Bar / buffet"]];
+const ICONS = [["📦","Thùng / vật dụng"],["🎧","Âm thanh"],["💡","Ánh sáng"],["🛎️","Check-in"],["📸","Photobooth"],["🪧","Banner"],["🎤","Micro"],["🔊","Loa"],["🖥️","Màn hình"],["🎀","Trang trí"],["🍸","Bar / buffet"],["🚶","Lối đi"]];
 const COLORS = [["#2a7a78","Xanh ngọc"],["#8a5cf6","Tím"],["#d97706","Cam"],["#2563eb","Xanh dương"],["#be185d","Hồng đậm"],["#475569","Xám xanh"]];
 const PRESETS = {
   "Âm thanh ánh sáng": [["Loa trái",.8,.8,"🔊","#8a5cf6"],["Loa phải",.8,.8,"🔊","#8a5cf6"],["Bàn mixer",1.8,.8,"🎧","#475569"],["Cụm đèn",1.2,.8,"💡","#d97706"]],
@@ -458,7 +458,8 @@ function renderEq(it) {
   Object.assign(n.style, { borderColor: it.color, color: it.color, background: it.color + "22" });
   const roomy = it.h * PX >= 40 && it.w * PX >= 60;
   n.title = `${it.name} · ${it.w.toFixed(1)}×${it.h.toFixed(1)}m${it.note ? " · " + it.note : ""}`;
-  n.innerHTML = roomy ? `<span>${esc(it.icon)} ${esc(it.name)}<small>${it.w.toFixed(1)}×${it.h.toFixed(1)}m${it.note ? " · " + esc(it.note) : ""}</small></span>`
+  const tall = !roomy && it.h * PX >= 80;   // vùng dài & hẹp (VD: lối đi) → chữ dọc
+  n.innerHTML = tall ? `<span style="writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap">${esc(it.icon)} ${esc(it.name)}</span>` : roomy ? `<span>${esc(it.icon)} ${esc(it.name)}<small>${it.w.toFixed(1)}×${it.h.toFixed(1)}m${it.note ? " · " + esc(it.note) : ""}</small></span>`
     : `<span style="font-size:${it.w * PX < 40 ? 15 : 10}px">${esc(it.icon)}${it.w * PX >= 40 ? " " + esc(it.name) : ""}</span>`;
   n.addEventListener("pointerdown", (e) => startDrag(e, "eq", it, n, it.w, it.h));
   roomEl.append(n);
@@ -803,7 +804,8 @@ function buildSvg() {
     const seats = Array.from({ length: t.seats }, (_, i) => { const a = seatAngle(t, i); return `<circle cx="${(cx + Math.cos(a) * R).toFixed(1)}" cy="${(cy + Math.sin(a) * R).toFixed(1)}" r="6" fill="${i < t.guests.length ? "#2a9d6b" : "#3a2d2a"}" stroke="#f4e7dc" stroke-width="2"/>`; }).join("");
     return `<g>${seats}<circle cx="${cx}" cy="${cy}" r="${core}" fill="url(#${t.vip ? "gv" : "gt"})" stroke="#f6dbbf" stroke-width="2"/>${txt(cx, cy + 4, t.code, 11, "#fff8f2")}${t.vip ? txt(cx, cy - F * PX / 2 - 3, "VIP", 9, "#5b3b04") : ""}${t.company ? txt(cx, cy + F * PX / 2 + 11, t.company, 9, "#6b4b3a") : ""}</g>`;
   }).join("");
-  const eqs = state.eqs.map((e) => `<g><rect x="${(e.x - e.w / 2) * PX}" y="${(e.y - e.h / 2) * PX}" width="${e.w * PX}" height="${e.h * PX}" rx="10" fill="${e.color}22" stroke="${e.color}" stroke-width="2"/>${e.h * PX >= 40 && e.w * PX >= 60 ? txt(e.x * PX, e.y * PX + 1, e.icon + " " + e.name, 11, e.color) + txt(e.x * PX, e.y * PX + 13, `${e.w.toFixed(1)}×${e.h.toFixed(1)}m`, 9, e.color) : txt(e.x * PX, e.y * PX + 5, e.icon, 13, e.color) + txt(e.x * PX, (e.y + e.h / 2) * PX + 11, `${e.name} ${e.w.toFixed(1)}×${e.h.toFixed(1)}m`, 9, e.color)}</g>`).join("");
+  const eqs = state.eqs.map((e) => `<g><rect x="${(e.x - e.w / 2) * PX}" y="${(e.y - e.h / 2) * PX}" width="${e.w * PX}" height="${e.h * PX}" rx="10" fill="${e.color}22" stroke="${e.color}" stroke-width="2"/>${e.h * PX >= 40 && e.w * PX >= 60 ? txt(e.x * PX, e.y * PX + 1, e.icon + " " + e.name, 11, e.color) + txt(e.x * PX, e.y * PX + 13, `${e.w.toFixed(1)}×${e.h.toFixed(1)}m`, 9, e.color) : e.h * PX >= 80 ? txt(e.x * PX, e.y * PX, e.icon + " " + e.name, 11, e.color, `transform="rotate(-90 ${e.x * PX} ${e.y * PX})" dominant-baseline="middle"`)
+      : txt(e.x * PX, e.y * PX + 5, e.icon, 13, e.color) + txt(e.x * PX, (e.y + e.h / 2) * PX + 11, `${e.name} ${e.w.toFixed(1)}×${e.h.toFixed(1)}m`, 9, e.color)}</g>`).join("");
   // Đường đo nằm gọn trong khe giữa 2 bàn liền kề (ngang tâm bàn) — không đè lên ghế; số mét ghi ở dòng tiêu đề
   const halo = 'paint-order="stroke" stroke="#fffaf3" stroke-width="3"';
   let minRow = Infinity;
@@ -812,7 +814,10 @@ function buildSvg() {
     return list.slice(1).map((t, i) => {
       const a = list[i]; if (Math.abs(a.y - t.y) > .3) return "";
       const x1 = (a.x + F / 2) * PX, x2 = (t.x - F / 2) * PX, y = (a.y + t.y) / 2 * PX;
-      if (x2 - x1 < 4) return ""; minRow = Math.min(minRow, (x2 - x1) / PX);
+      if (x2 - x1 < 4) return "";
+      // bỏ qua khe có công cụ/lối đi nằm giữa (VD: lối đi chính)
+      if (state.eqs.some((e) => Math.abs(e.y - y / PX) < e.h / 2 && e.x + e.w / 2 > x1 / PX && e.x - e.w / 2 < x2 / PX)) return "";
+      minRow = Math.min(minRow, (x2 - x1) / PX);
       return `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="#c44d58" stroke-width="1.5" stroke-dasharray="4 3"/>`;
     });
   }).join("");
