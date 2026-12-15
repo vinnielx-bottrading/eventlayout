@@ -151,10 +151,11 @@
       <button data-act="svg">✏️ Xuất SVG</button>
       <button data-act="print">🖨 In / lưu PDF</button>
       <button data-act="saveAs">💾 Lưu thành file mới…</button>
+      <button data-act="undoOpen">↶ Quay lại bản trước khi mở file</button>
       <hr>
       <button data-act="reset">↺ Khôi phục mẫu mặc định</button>
     </div>
-    <input type="file" id="importFile" accept=".evl,.json" hidden>
+    <input type="file" id="importFile" hidden>
   </div>
 </header>
 
@@ -865,6 +866,11 @@ const actions = {
     w.document.close();
   },
   saveAs() { saveFile(true); },
+  undoOpen() {
+    if (!beforeOpen) return toast("Chưa mở file nào trong phiên này");
+    const cur = JSON.stringify(serialize()); load(JSON.parse(beforeOpen)); beforeOpen = cur;
+    fileHandle = null; $("layoutName").value = state.name; writeCfgInputs(); fitZoom(); render(); save(); toast("Đã quay lại bản trước");
+  },
   reset() {
     if (!confirm("Xóa toàn bộ layout hiện tại và quay về mẫu mặc định?")) return;
     state.cfg = { ...DEFAULTS }; state.tables = []; state.eqs = []; clearSel(); state.name = ""; fileHandle = null; $("layoutName").value = "";
@@ -907,19 +913,23 @@ async function saveFile(asNew = false) {
   }
 }
 
-async function openFile() {
-  if (state.dirty && !confirm("Layout hiện tại chưa lưu file. Vẫn mở file khác?")) return;
-  if (canPick && window.showOpenFilePicker) {
-    try {
-      const [h] = await window.showOpenFilePicker({ types: [{ description: "Layout sự kiện (.evl)", accept: { "application/x-kafkax-evl": [".evl"], "application/json": [".json"] } }] });
-      await openFromFile(await h.getFile(), h);
-    } catch (err) { if (err.name !== "AbortError") $("importFile").click(); }
-  } else $("importFile").click();
+function openFile() {
+  // Chrome/Edge chạy trực tiếp (không nằm trong iframe): dùng hộp chọn file hệ thống để lưu đè được về sau
+  if (canPick && window.showOpenFilePicker && window.self === window.top) {
+    window.showOpenFilePicker({ excludeAcceptAllOption: false, types: [{ description: "Layout sự kiện (.evl)", accept: { "application/octet-stream": [".evl"], "application/json": [".json"] } }] })
+      .then(async ([h]) => openFromFile(await h.getFile(), h))
+      .catch((err) => { if (err.name !== "AbortError") { console.warn(err); $("importFile").click(); } });
+  } else $("importFile").click();   // gọi ngay trong cú click để trình duyệt không chặn
 }
 
+let beforeOpen = null;
 async function openFromFile(file, handle = null) {
   try {
-    if (!load(JSON.parse(await file.text()))) throw new Error("không đúng cấu trúc file layout");
+    let data;
+    try { data = JSON.parse((await file.text()).replace(/^\uFEFF/, "")); } catch { throw new Error(`"${file.name}" không phải file layout (.evl)`); }
+    const prev = JSON.stringify(serialize());
+    if (!load(data)) throw new Error(`"${file.name}" không đúng cấu trúc file layout`);
+    beforeOpen = prev;
     fileHandle = handle; $("layoutName").value = state.name;
     writeCfgInputs(); fitZoom(); render();
     store.set(STORAGE_KEY, JSON.stringify(serialize()));
@@ -939,7 +949,6 @@ window.addEventListener("dragover", (e) => e.preventDefault());
 window.addEventListener("drop", (e) => {
   e.preventDefault(); dragDepth = 0; $("dropHint").classList.remove("show");
   const f = e.dataTransfer.files[0]; if (!f) return;
-  if (state.dirty && !confirm("Layout hiện tại chưa lưu file. Vẫn mở file này?")) return;
   openFromFile(f);
 });
 
