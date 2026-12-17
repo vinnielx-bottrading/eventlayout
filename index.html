@@ -85,7 +85,7 @@
   .tbl{position:absolute;border:0;background:none;padding:0;cursor:grab;touch-action:none;user-select:none}
   .tbl .core{position:absolute;border-radius:50%;background:radial-gradient(circle at 35% 35%,#d78f52,var(--table) 68%,#8b4a20);border:2px solid #f6dbbf;color:#fff8f2;font-weight:800;font-size:11px;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.1;box-shadow:0 6px 12px rgba(122,66,25,.22)}
   .tbl.vip .core{background:radial-gradient(circle at 35% 35%,#f4c66f,var(--vip) 72%,#8a5408)}
-  .tbl .seat{position:absolute;width:12px;height:12px;border-radius:50%;background:var(--seat);border:2px solid #f4e7dc;transform:translate(-50%,-50%)}
+  .tbl .seat{position:absolute;border-radius:3px 3px 6px 6px;background:var(--seat);border:1.5px solid #f4e7dc}
   .tbl .seat.on{background:#2a9d6b}
   .tbl.sel .core{outline:4px solid rgba(192,102,43,.35)}
   .tbl.dragging{z-index:20;cursor:grabbing}
@@ -172,7 +172,7 @@
           <label class="f">Sâu sân khấu (m)<input data-cfg="stageDepth" type="number" min="1" step="0.5"></label>
           <label class="f">Rộng màn LED (m)<input data-cfg="ledWidth" type="number" min="1" step="0.5"></label>
           <label class="f">SK → hàng 1 (m)<input data-cfg="stageGap" type="number" min="0.5" step="0.1"></label>
-          <label class="f">SK cách tường sau (m)<input data-cfg="stageTop" type="number" min="0.5" step="0.1"></label>
+          <label class="f">SK cách tường sau (m)<input data-cfg="stageTop" type="number" min="0" step="0.1"></label>
         </div>
       </div>
     </details>
@@ -185,6 +185,7 @@
           <label class="f">Ghế / bàn<input data-cfg="seatsPerTable" type="number" min="2" max="20" step="1"></label>
           <label class="f">Số bàn VIP đầu<input data-cfg="vipCount" type="number" min="0" max="20" step="1"></label>
           <label class="f">Đường kính bàn (m)<input data-cfg="tableDiameter" type="number" min="0.8" max="4" step="0.1"></label>
+          <label class="f">Chiều sâu ghế (m)<input data-cfg="chairDepth" type="number" min="0.3" max="0.8" step="0.05"></label>
           <label class="f">Lối đi giữa bàn (m)<input data-cfg="tableGap" type="number" min="0.5" step="0.1"></label>
           <label class="f">Lối đi giữa hàng (m)<input data-cfg="rowGap" type="number" min="0.5" step="0.1"></label>
         </div>
@@ -247,14 +248,15 @@
 const PX = 30;                         // pixel / mét
 const STORAGE_KEY = "kafkax-event-layout-v2";
 // Sân khấu cách tường sau "stageTop" m; màn LED nằm ngay sau sân khấu
-const stageTopM = () => clamp(num(state.cfg.stageTop, 1.4), 0.5, 10);
-const ledTopM = () => Math.max(0.05, stageTopM() - 0.55);
-const CHAIR = 0.55;                    // phần ghế nhô ra quanh bàn (m)
+const stageTopM = () => clamp(num(state.cfg.stageTop, 1.4), 0, 10);
+const ledTopM = () => stageTopM() >= 0.6 ? stageTopM() - 0.55 : stageTopM() + 0.08;
+// Chiều sâu ghế quanh bàn (ghế đặt sát bàn, chuẩn bản vẽ mặt bằng) — chỉnh được ở cột trái
+const chairM = () => clamp(num(state.cfg.chairDepth, 0.45), 0.3, 0.8);
 
 const DEFAULTS = {
   roomWidth: 24, roomHeight: 36, stageWidth: 8, stageDepth: 3, ledWidth: 6, stageTop: 1.4, stageGap: 2.5,
   rowPattern: "4,4,4,4,4,5", seatsPerTable: 10, vipCount: 2,
-  tableDiameter: 1.8, tableGap: 1.6, rowGap: 1.6
+  tableDiameter: 1.8, chairDepth: 0.45, tableGap: 1.6, rowGap: 1.6
 };
 const ICONS = [["📦","Thùng / vật dụng"],["🎧","Âm thanh"],["💡","Ánh sáng"],["🛎️","Check-in"],["📸","Photobooth"],["🪧","Banner"],["🎤","Micro"],["🔊","Loa"],["🖥️","Màn hình"],["🎀","Trang trí"],["🍸","Bar / buffet"],["🚶","Lối đi"],["🚪","Cửa ra vào"],["🎁","Quà tặng"],["🏆","Cúp / vinh danh"],["🏛️","Cột / tường"]];
 const COLORS = [["#2a7a78","Xanh ngọc"],["#8a5cf6","Tím"],["#d97706","Cam"],["#2563eb","Xanh dương"],["#be185d","Hồng đậm"],["#475569","Xám xanh"]];
@@ -318,7 +320,7 @@ function normEq(e) {
 }
 
 /* ==================== HÌNH HỌC ==================== */
-const foot = () => num(state.cfg.tableDiameter, 1.8) + CHAIR * 2;   // đường kính tính cả ghế
+const foot = () => num(state.cfg.tableDiameter, 1.8) + chairM() * 2;   // đường kính tính cả ghế
 const room = () => ({ w: clamp(num(state.cfg.roomWidth, 24), 8, 120), h: clamp(num(state.cfg.roomHeight, 36), 8, 200) });
 const stageBottom = () => stageTopM() + clamp(num(state.cfg.stageDepth, 3), 1, 15);
 
@@ -407,11 +409,11 @@ function render() {
 
   const led = el("div", "led", "LED SCREEN");
   const lw = clamp(num(state.cfg.ledWidth, 6), 1, r.w);
-  pos(led, (r.w - lw) / 2, ledTopM(), lw, .45); roomEl.append(led);
+  pos(led, (r.w - lw) / 2, ledTopM(), lw, .45);
 
   const sw = clamp(num(state.cfg.stageWidth, 8), 2, r.w);
   const stg = el("div", "stagebox", "MAIN STAGE");
-  pos(stg, (r.w - sw) / 2, stageTopM(), sw, stageBottom() - stageTopM()); roomEl.append(stg);
+  pos(stg, (r.w - sw) / 2, stageTopM(), sw, stageBottom() - stageTopM()); roomEl.append(stg, led);
 
   state.tables.forEach(renderTable);
   state.eqs.forEach(renderEq);
@@ -421,6 +423,10 @@ function render() {
 }
 /* Góc đặt ghế: bàn VIP ≤ 8 ghế → chỉ xếp nửa vòng phía sau, khách ngồi quay mặt về sân khấu */
 const halfRound = (t) => t.vip && t.seats <= 8;
+function chairSize(t) {   // [rộng, sâu] của 1 ghế, tính bằng mét
+  const r = num(state.cfg.tableDiameter, 1.8) / 2 + chairM() / 2, arc = (halfRound(t) ? Math.PI : 2 * Math.PI) * r / t.seats;
+  return [Math.min(0.45, arc * 0.82), chairM() * 0.85];
+}
 function seatAngle(t, i) {
   if (halfRound(t)) return Math.PI * (i + 0.5) / t.seats;      // nửa dưới (sân khấu ở phía trên)
   return (Math.PI * 2 / t.seats) * i - Math.PI / 2;
@@ -436,10 +442,12 @@ function renderTable(t) {
   const c = el("div", "core"); c.textContent = t.code;
   Object.assign(c.style, { left: (size - core) / 2 + "px", top: (size - core) / 2 + "px", width: core + "px", height: core + "px" });
   b.append(c);
-  const filled = t.guests.length, R = size / 2 - 7;
+  const filled = t.guests.length, R = core / 2 + chairM() * PX / 2, [cw, cd] = chairSize(t).map((v) => v * PX);
   for (let i = 0; i < t.seats; i++) {
     const a = seatAngle(t, i), s = el("div", "seat" + (i < filled ? " on" : ""));
-    s.style.left = size / 2 + Math.cos(a) * R + "px"; s.style.top = size / 2 + Math.sin(a) * R + "px"; b.append(s);
+    Object.assign(s.style, { width: cw + "px", height: cd + "px", left: size / 2 + Math.cos(a) * R - cw / 2 + "px", top: size / 2 + Math.sin(a) * R - cd / 2 + "px",
+      transform: `rotate(${a * 180 / Math.PI - 90}deg)` });
+    b.append(s);
   }
   if (t.vip) b.append(el("div", "tag vip", "VIP"));
   if (t.company) b.append(el("div", "tag co", t.company));
@@ -800,52 +808,144 @@ $("gridToggle").onchange = (e) => (state.grid = e.target.checked);
 
 /* ==================== XUẤT FILE ==================== */
 function buildSvg() {
-  const r = room(), W = r.w * PX, H = r.h * PX, F = foot(), core = num(state.cfg.tableDiameter, 1.8) * PX / 2;
-  const lw = clamp(num(state.cfg.ledWidth, 6), 1, r.w) * PX, sw = clamp(num(state.cfg.stageWidth, 8), 2, r.w) * PX, sh = (stageBottom() - stageTopM()) * PX;
-  const txt = (x, y, s, fs, fill, extra = "") => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${fs}" font-weight="800" ${extra.includes("text-anchor") ? "" : 'text-anchor="middle"'} fill="${fill}" ${extra}>${esc(s)}</text>`;
+  // Xuất ảnh: tỉ lệ lớn hơn màn hình (48px/m) để chữ đo khoảng cách không đè lên ghế
+  const P = 48, r = room(), F = foot(), RF = F / 2, W = r.w * P, H = r.h * P;
+  const PADL = 46, PADT = 70, PADR = 54, PADB = 150;      // lề cho thước đo & chú thích
+  const core = num(state.cfg.tableDiameter, 1.8) * P / 2;
+  const sw = clamp(num(state.cfg.stageWidth, 8), 2, r.w), sx = (r.w - sw) / 2, sy = stageTopM(), sbm = stageBottom();
+  const lw = clamp(num(state.cfg.ledWidth, 6), 1, r.w);
+  const X = (m) => (m * P).toFixed(1);
+  const txt = (x, y, s, fs, fill, extra = "") => `<text x="${(+x).toFixed(1)}" y="${(+y).toFixed(1)}" font-size="${fs}" ${extra.includes("font-weight") ? "" : 'font-weight="800"'} ${extra.includes("text-anchor") ? "" : 'text-anchor="middle"'} fill="${fill}" ${extra}>${esc(s)}</text>`;
+
+  /* ---------- bàn & đồ vật ---------- */
   const tables = state.tables.map((t) => {
-    const cx = t.x * PX, cy = t.y * PX, R = F * PX / 2 - 7;
-    const seats = Array.from({ length: t.seats }, (_, i) => { const a = seatAngle(t, i); return `<circle cx="${(cx + Math.cos(a) * R).toFixed(1)}" cy="${(cy + Math.sin(a) * R).toFixed(1)}" r="6" fill="${i < t.guests.length ? "#2a9d6b" : "#3a2d2a"}" stroke="#f4e7dc" stroke-width="2"/>`; }).join("");
-    return `<g>${seats}<circle cx="${cx}" cy="${cy}" r="${core}" fill="url(#${t.vip ? "gv" : "gt"})" stroke="#f6dbbf" stroke-width="2"/>${txt(cx, cy + 4, t.code, 11, "#fff8f2")}${t.vip ? txt(cx, cy - F * PX / 2 - 3, "VIP", 9, "#5b3b04") : ""}${t.company ? txt(cx, cy + F * PX / 2 + 11, t.company, 9, "#6b4b3a") : ""}</g>`;
+    const cx = t.x * P, cy = t.y * P, R = core + chairM() * P / 2, [cw, cd] = chairSize(t).map((v) => v * P);
+    const seats = Array.from({ length: t.seats }, (_, i) => { const a = seatAngle(t, i), sx = cx + Math.cos(a) * R, sy = cy + Math.sin(a) * R;
+      return `<rect x="${(sx - cw / 2).toFixed(1)}" y="${(sy - cd / 2).toFixed(1)}" width="${cw.toFixed(1)}" height="${cd.toFixed(1)}" rx="3" fill="${i < t.guests.length ? "#2a9d6b" : "#3a2d2a"}" stroke="#f4e7dc" stroke-width="1.5" transform="rotate(${(a * 180 / Math.PI - 90).toFixed(1)} ${sx.toFixed(1)} ${sy.toFixed(1)})"/>`; }).join("");
+    return `<g>${seats}<circle cx="${cx}" cy="${cy}" r="${core}" fill="url(#${t.vip ? "gv" : "gt"})" stroke="#f6dbbf" stroke-width="3"/>${txt(cx, cy + 2, t.code, 15, "#fff8f2")}${txt(cx, cy + 18, t.seats + " ghế", 10, "#fff1e4")}${t.vip ? `<rect x="${cx - 18}" y="${cy - core - 2}" width="36" height="15" rx="7" fill="#5b3b04"/>${txt(cx, cy - core + 9, "VIP", 10, "#ffd98a")}` : ""}${t.company ? txt(cx, cy + core + 14, t.company, 10, "#6b4b3a") : ""}</g>`;
   }).join("");
-  const eqs = state.eqs.map((e) => `<g><rect x="${(e.x - e.w / 2) * PX}" y="${(e.y - e.h / 2) * PX}" width="${e.w * PX}" height="${e.h * PX}" rx="10" fill="${e.color}22" stroke="${e.color}" stroke-width="2"/>${e.h * PX >= 40 && e.w * PX >= 60 ? txt(e.x * PX, e.y * PX + 1, e.icon + " " + e.name, 11, e.color) + txt(e.x * PX, e.y * PX + 13, `${e.w.toFixed(1)}×${e.h.toFixed(1)}m`, 9, e.color) : e.h * PX >= 80 ? txt(e.x * PX, e.y * PX, e.icon + " " + e.name, 11, e.color, `transform="rotate(-90 ${e.x * PX} ${e.y * PX})" dominant-baseline="middle"`)
-      : txt(e.x * PX, e.y * PX + 5, e.icon, 13, e.color) + (e.y - e.h / 2 < 0.6 ? "" : ((lab, ly) => { const half = lab.length * 2.6, lx = e.x * PX;   // không để chữ tràn ra ngoài mép phòng
-          return lx - half < 4 ? txt(4, ly, lab, 9, e.color, 'text-anchor="start"') : lx + half > W - 4 ? txt(W - 4, ly, lab, 9, e.color, 'text-anchor="end"') : txt(lx, ly, lab, 9, e.color); })(
-          e.name, e.y + e.h / 2 > r.h - 0.6 ? (e.y - e.h / 2) * PX - 4 : (e.y + e.h / 2) * PX + 11))}</g>`).join("");
-  // Đường đo nằm gọn trong khe giữa 2 bàn liền kề (ngang tâm bàn) — không đè lên ghế; số mét ghi ở dòng tiêu đề
-  const halo = 'paint-order="stroke" stroke="#fffaf3" stroke-width="3"';
-  let minRow = Infinity;
-  const gaps = [...new Set(state.tables.map((t) => t.row))].flatMap((row) => {
-    const list = state.tables.filter((t) => t.row === row).sort((a, b) => a.x - b.x);
-    return list.slice(1).map((t, i) => {
-      const a = list[i]; if (Math.abs(a.y - t.y) > .3) return "";
-      const x1 = (a.x + F / 2) * PX, x2 = (t.x - F / 2) * PX, y = (a.y + t.y) / 2 * PX;
-      if (x2 - x1 < 4 || x2 - x1 > 2 * PX) return "";   // khe quá rộng (khoảng trống chủ ý) thì không vẽ
-      // bỏ qua khe có công cụ/lối đi nằm giữa (VD: lối đi chính)
-      if (state.eqs.some((e) => Math.abs(e.y - y / PX) < e.h / 2 && e.x + e.w / 2 > x1 / PX && e.x - e.w / 2 < x2 / PX)) return "";
-      minRow = Math.min(minRow, (x2 - x1) / PX);
-      return `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="#c44d58" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+  const eqs = state.eqs.map((e) => {
+    const x0 = (e.x - e.w / 2) * P, y0 = (e.y - e.h / 2) * P, w = e.w * P, h = e.h * P;
+    const lab = `${e.icon} ${e.name}`, fs = 11;
+    let label;
+    if (w >= lab.length * 6.2 + 8 && h >= 18) label = txt(e.x * P, e.y * P + 4, lab, fs, e.color);
+    else if (w >= lab.length * 5.2 + 6 && h >= 16) label = txt(e.x * P, e.y * P + 3, lab, 9.5, e.color);
+    else if (h >= 80 && w < 60) label = txt(e.x * P, e.y * P, lab, fs, e.color, `transform="rotate(-90 ${e.x * P} ${e.y * P})" dominant-baseline="middle"`);
+    else {   // chữ đặt ngoài khối, phía có chỗ trống
+      const ly = e.y + e.h / 2 > r.h - 0.8 ? y0 - 5 : y0 + h + 13, half = lab.length * 3.2;
+      const lx = clamp(e.x * P, half + 4, W - half - 4);
+      label = txt(lx, ly, lab, fs, e.color);
+    }
+    return `<g><rect x="${x0}" y="${y0}" width="${w}" height="${h}" rx="8" fill="${e.color}22" stroke="${e.color}" stroke-width="2"/>${label}</g>`;
+  }).join("");
+
+  /* ---------- đường đo ---------- */
+  const dims = [], boxes = [], stats = { tt: [], stage: [], wall: {}, eq: [] };
+  const blocked = (ax, ay, bx, by, skip) => state.tables.some((t) => {
+    if (skip.includes(t)) return false;
+    const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy || 1, k = clamp(((t.x - ax) * dx + (t.y - ay) * dy) / L, 0, 1);
+    return Math.hypot(ax + k * dx - t.x, ay + k * dy - t.y) < RF - 0.05;
+  });
+  const overlap = (b) => boxes.some((o) => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y);
+  // vẽ 1 đường đo (toạ độ mét) + nhãn số mét trên nền trắng; tự né nhãn khác
+  function dim(ax, ay, bx, by, value, color, prefix = "") {
+    const s = prefix + m2(value), w = s.length * 6.1 + 10, h = 16;
+    const mx = (ax + bx) / 2 * P, my = (ay + by) / 2 * P, len = Math.hypot(bx - ax, by - ay) || 1;
+    const nx = -(by - ay) / len, ny = (bx - ax) / len;
+    let box = null;
+    for (const off of [0, 14, -14, 26, -26, 38, -38]) {
+      const b = { x: mx + nx * off - w / 2, y: my + ny * off - h / 2, w, h };
+      if (!overlap(b) && b.x > -PADL && b.x + b.w < W + PADR) { box = b; break; }
+    }
+    if (!box) box = { x: mx - w / 2, y: my - h / 2, w, h };
+    boxes.push(box);
+    dims.push(`<line x1="${X(ax)}" y1="${X(ay)}" x2="${X(bx)}" y2="${X(by)}" stroke="${color}" stroke-width="1.6" stroke-dasharray="5 3"/>`
+      + `<circle cx="${X(ax)}" cy="${X(ay)}" r="2.5" fill="${color}"/><circle cx="${X(bx)}" cy="${X(by)}" r="2.5" fill="${color}"/>`);
+    dims.push(`<g><rect x="${box.x.toFixed(1)}" y="${box.y.toFixed(1)}" width="${w.toFixed(1)}" height="${h}" rx="8" fill="#fff" stroke="${color}" stroke-width="1.2"/>${txt(box.x + w / 2, box.y + 12, s, 10.5, color)}</g>`);
+  }
+  // 1) bàn ↔ bàn: mọi cặp bàn kề nhau (khe < 1.6m, không bị bàn khác chắn)
+  state.tables.forEach((a, i) => state.tables.slice(i + 1).forEach((b) => {
+    const d = Math.hypot(a.x - b.x, a.y - b.y), g = d - F;
+    if (g > 1.6 || blocked(a.x, a.y, b.x, b.y, [a, b])) return;
+    const ux = (b.x - a.x) / d, uy = (b.y - a.y) / d;
+    stats.tt.push(g);
+    dim(a.x + ux * RF, a.y + uy * RF, b.x - ux * RF, b.y - uy * RF, Math.max(0, g), "#c44d58");
+  }));
+  // 2) sân khấu ↔ bàn gần sân khấu
+  state.tables.forEach((t) => {
+    const px = clamp(t.x, sx, sx + sw), py = clamp(t.y, sy, sbm), d = Math.hypot(t.x - px, t.y - py), g = d - RF;
+    if (g > 3.5 || blocked(px, py, t.x, t.y, [t])) return;
+    stats.stage.push(g);
+    dim(px, py, t.x - (t.x - px) / d * RF, t.y - (t.y - py) / d * RF, Math.max(0, g), "#b54832");
+  });
+  // 3) bàn ↔ tường: mỗi phía trái / phải / sau lấy bàn sát tường nhất
+  const walls = {
+    "trái": (t) => [t.x - RF, 0, t.y, t.x - RF, t.y],
+    "phải": (t) => [r.w - t.x - RF, r.w, t.y, t.x + RF, t.y],
+    "sau": (t) => [r.h - t.y - RF, t.x, r.h, t.x, t.y + RF]
+  };
+  Object.entries(walls).forEach(([side, f]) => {
+    // ưu tiên bàn không có cửa/khu vực nằm thẳng phía tường đó (tránh 2 nhãn chồng nhau)
+    const clear = (t) => !state.eqs.some((e) => { const [, wx, wy, tx, ty] = f(t);
+      return Math.min(wx, tx) <= e.x + e.w / 2 + 1.2 && Math.max(wx, tx) >= e.x - e.w / 2 - 1.2 && Math.min(wy, ty) <= e.y + e.h / 2 + 0.6 && Math.max(wy, ty) >= e.y - e.h / 2 - 0.6; });
+    const sorted = [...state.tables].sort((a, b) => f(a)[0] - f(b)[0]);
+    if (!sorted.length) return;
+    stats.wall[side] = f(sorted[0])[0];                 // số nhỏ nhất luôn ghi ở khung tóm tắt
+    const t = sorted.find(clear); if (!t) return;       // chỉ vẽ đường đo ở chỗ không chồng lên cửa/khu vực
+    const [g, wx, wy, tx, ty] = f(t); if (g > 3) return;
+    dim(wx, wy, tx, ty, Math.max(0, g), "#2563eb", side === "sau" ? "tường sau " : "");
+  });
+  // 4) cửa / khu vực / bàn phụ ↔ bàn gần nhất
+  state.eqs.forEach((e) => {
+    let best = null;
+    state.tables.forEach((t) => {
+      const px = clamp(t.x, e.x - e.w / 2, e.x + e.w / 2), py = clamp(t.y, e.y - e.h / 2, e.y + e.h / 2), d = Math.hypot(t.x - px, t.y - py);
+      if (!best || d < best.d) best = { t, px, py, d };
     });
-  }).join("");
-  let minAny = Infinity;
-  state.tables.forEach((a, i) => state.tables.slice(i + 1).forEach((b) => (minAny = Math.min(minAny, Math.hypot(a.x - b.x, a.y - b.y) - F))));
-  const first = state.tables.filter((t) => t.row === 1).sort((a, b) => a.x - b.x);
-  const stageGapLine = first.length ? (() => {
-    const top = Math.min(...first.map((t) => t.y - F / 2)) * PX, sb = stageBottom() * PX;
-    // đặt đường đo vào khe giữa 2 bàn gần trục giữa nhất để không cắt nhãn VIP
-    let gx = W / 2;
-    for (let k = 1; k < first.length; k++) if (first[k - 1].x * PX <= W / 2 && first[k].x * PX >= W / 2) gx = (first[k - 1].x + first[k].x) / 2 * PX;
-    return `<line x1="${gx}" y1="${sb}" x2="${gx}" y2="${top + F * PX / 2}" stroke="#b54832" stroke-width="1.5" stroke-dasharray="5 3"/><text x="${gx + 6}" y="${sb + 13}" font-size="10" font-weight="800" fill="#b54832" ${halo}>Sân khấu → hàng 1: ${m2((top - sb) / PX)}</text>`;
-  })() : "";
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H + 30}" viewBox="0 -30 ${W} ${H + 30}" font-family="Arial,sans-serif">
+    if (!best || best.d - RF > 3 || best.d === 0) return;
+    const { t, px, py, d } = best;
+    stats.eq.push([e.name, d - RF]);
+    dim(px, py, t.x - (t.x - px) / d * RF, t.y - (t.y - py) / d * RF, Math.max(0, d - RF), "#7c3aed");
+  });
+
+  /* ---------- thước kích thước phòng ---------- */
+  const ruler = [];
+  for (let m = 0; m <= r.w + 1e-6; m += 1) ruler.push(`<line x1="${X(m)}" y1="-8" x2="${X(m)}" y2="${m % 3 ? -3 : 0}" stroke="#a8927e"/>` + (m % 3 === 0 ? txt(m * P, -12, m + "m", 9, "#a8927e") : ""));
+  for (let m = 0; m <= r.h + 1e-6; m += 1) ruler.push(`<line x1="-8" y1="${X(m)}" x2="${m % 3 ? -3 : 0}" y2="${X(m)}" stroke="#a8927e"/>` + (m % 3 === 0 ? txt(-12, m * P + 3, m + "m", 9, "#a8927e", 'text-anchor="end"') : ""));
+  const arrow = (x1, y1, x2, y2) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#7d6f68" stroke-width="1.4" marker-start="url(#ar)" marker-end="url(#ar)"/>`;
+  ruler.push(arrow(0, -34, W, -34), `<rect x="${W / 2 - 34}" y="-44" width="68" height="18" rx="9" fill="#fff"/>` + txt(W / 2, -31, `Rộng ${r.w}m`, 12, "#5b4636"));
+  ruler.push(arrow(W + 26, 0, W + 26, H), `<g transform="rotate(90 ${W + 26} ${H / 2})"><rect x="${W + 26 - 34}" y="${H / 2 - 9}" width="68" height="18" rx="9" fill="#fff"/>${txt(W + 26, H / 2 + 4, `Dài ${r.h}m`, 12, "#5b4636")}</g>`);
+
+  /* ---------- chú thích & tóm tắt ---------- */
+  const mn = (a) => a.length ? m2(Math.max(0, Math.min(...a))) : "—";
+  const seatsTotal = state.tables.reduce((s, t) => s + t.seats, 0);
+  const lines = [
+    `${state.tables.length} bàn · ${seatsTotal} ghế (VIP: ${state.tables.filter((t) => t.vip).length} bàn) · bàn Ø${num(state.cfg.tableDiameter, 1.8)}m, tính cả ghế Ø${F.toFixed(1)}m`,
+    `Khe hẹp nhất giữa 2 bàn: ${mn(stats.tt)} · Sân khấu → bàn gần nhất: ${mn(stats.stage)} · Sân khấu ${sw}m × ${(sbm - sy).toFixed(1)}m`,
+    `Bàn → tường: trái ${stats.wall["trái"] != null ? m2(stats.wall["trái"]) : "—"} · phải ${stats.wall["phải"] != null ? m2(stats.wall["phải"]) : "—"} · sau (lối đi trước cửa) ${stats.wall["sau"] != null ? m2(stats.wall["sau"]) : "—"}`
+  ];
+  if (stats.eq.length) lines.push("Khu vực → bàn gần nhất: " + stats.eq.map(([n, g]) => `${n} ${m2(Math.max(0, g))}`).join(" · "));
+  const ly = H + 26;
+  const legend = `<g>
+    <rect x="0" y="${ly}" width="${W}" height="${PADB - 34}" rx="10" fill="#fbf8f4" stroke="#e6ded3"/>
+    ${lines.map((s, i) => txt(14, ly + 22 + i * 19, s, 12, "#3d2e28", 'text-anchor="start" font-weight="600"')).join("")}
+    ${[["#c44d58", "Bàn ↔ bàn"], ["#b54832", "Sân khấu ↔ bàn"], ["#2563eb", "Bàn ↔ tường"], ["#7c3aed", "Cửa / khu vực ↔ bàn"]].map(([c, n], i) =>
+      `<line x1="${14 + i * 170}" y1="${ly + 102}" x2="${44 + i * 170}" y2="${ly + 102}" stroke="${c}" stroke-width="2" stroke-dasharray="5 3"/>${txt(50 + i * 170, ly + 106, n, 11, c, 'text-anchor="start"')}`).join("")}
+    ${txt(W - 14, ly + 106, `Khoảng cách đo từ lưng ghế (ghế sâu ${chairM()}m, đặt sát bàn)`, 11, "#7d6f68", 'text-anchor="end" font-weight="600"')}
+  </g>`;
+
+  const VW = W + PADL + PADR, VH = H + PADT + PADB;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${VW}" height="${VH}" viewBox="${-PADL} ${-PADT} ${VW} ${VH}" font-family="Arial,sans-serif">
 <defs><radialGradient id="gt" cx="35%" cy="35%"><stop offset="0" stop-color="#d78f52"/><stop offset=".68" stop-color="#b56f37"/><stop offset="1" stop-color="#8b4a20"/></radialGradient>
-<radialGradient id="gv" cx="35%" cy="35%"><stop offset="0" stop-color="#f4c66f"/><stop offset=".72" stop-color="#cd8e24"/><stop offset="1" stop-color="#8a5408"/></radialGradient></defs>
-<rect x="0" y="-30" width="${W}" height="${H + 30}" fill="#ffffff"/>
-<text x="0" y="-10" font-size="13" font-weight="800" fill="#7d6f68">${r.w}m × ${r.h}m · ${state.tables.length} bàn · ${state.tables.reduce((s, t) => s + t.seats, 0)} ghế${Number.isFinite(minRow) ? ` · lối đi giữa bàn cùng hàng ≥ ${m2(minRow)}` : ""}${Number.isFinite(minAny) ? ` · khe hẹp nhất ${m2(Math.max(0, minAny))}` : ""}</text>
-<rect x="1" y="1" width="${W - 2}" height="${H - 2}" rx="14" fill="#fffaf3" stroke="#c6a98a" stroke-width="2" stroke-dasharray="8 6"/>
-<rect x="${(W - lw) / 2}" y="${ledTopM() * PX}" width="${lw}" height="${.45 * PX}" rx="6" fill="#2f3347"/>${txt(W / 2, ledTopM() * PX + 10, "LED SCREEN", 9, "#fff")}
-<rect x="${(W - sw) / 2}" y="${stageTopM() * PX}" width="${sw}" height="${sh}" rx="12" fill="#e6d5c4" stroke="#b99774"/>${txt(W / 2, stageTopM() * PX + sh / 2 + 5, "MAIN STAGE", 14, "#5b4636")}
-${stageGapLine}${tables}${gaps}${eqs}</svg>`;
+<radialGradient id="gv" cx="35%" cy="35%"><stop offset="0" stop-color="#f4c66f"/><stop offset=".72" stop-color="#cd8e24"/><stop offset="1" stop-color="#8a5408"/></radialGradient>
+<marker id="ar" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="#7d6f68"/></marker></defs>
+<rect x="${-PADL}" y="${-PADT}" width="${VW}" height="${VH}" fill="#ffffff"/>
+${state.name ? txt(-PADL + 8, -PADT + 22, state.name, 16, "#3d2e28", 'text-anchor="start"') : ""}
+<rect x="0" y="0" width="${W}" height="${H}" rx="10" fill="#fffaf3" stroke="#c6a98a" stroke-width="2" stroke-dasharray="8 6"/>
+${ruler.join("")}
+<rect x="${X(sx)}" y="${X(sy)}" width="${X(sw)}" height="${X(sbm - sy)}" rx="14" fill="#e6d5c4" stroke="#b99774" stroke-width="1.5"/>${txt(r.w / 2 * P, (sy + sbm) / 2 * P + 2, "MAIN STAGE", 18, "#5b4636")}${txt(r.w / 2 * P, (sy + sbm) / 2 * P + 20, `${sw}m × ${(sbm - sy).toFixed(1)}m`, 11, "#7d6450")}
+<rect x="${X((r.w - lw) / 2)}" y="${X(ledTopM())}" width="${X(lw)}" height="${X(.45)}" rx="6" fill="#2f3347"/>${txt(r.w / 2 * P, ledTopM() * P + 15, "LED SCREEN", 11, "#fff")}
+${eqs}${tables}${dims.join("")}${legend}</svg>`;
 }
 function download(blob, name) { const u = URL.createObjectURL(blob), a = document.createElement("a"); a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); }
 const actions = {
@@ -857,6 +957,7 @@ const actions = {
       const g = c.getContext("2d"); g.scale(s, s); g.drawImage(img, 0, 0);
       c.toBlob((b) => { download(b, "event-layout.png"); URL.revokeObjectURL(u); toast("Đã xuất PNG"); });
     };
+    img.onerror = () => { URL.revokeObjectURL(u); toast("Không tạo được ảnh PNG"); };
     img.src = u;
   },
   print() {
