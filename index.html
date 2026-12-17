@@ -186,6 +186,7 @@
           <label class="f">Số bàn VIP đầu<input data-cfg="vipCount" type="number" min="0" max="20" step="1"></label>
           <label class="f">Đường kính bàn (m)<input data-cfg="tableDiameter" type="number" min="0.8" max="4" step="0.1"></label>
           <label class="f">Chiều sâu ghế (m)<input data-cfg="chairDepth" type="number" min="0.3" max="0.8" step="0.05"></label>
+          <label class="f">Đo khoảng cách từ<select data-cfg="measureFrom"><option value="table">Mép bàn</option><option value="chair">Lưng ghế</option></select></label>
           <label class="f">Lối đi giữa bàn (m)<input data-cfg="tableGap" type="number" min="0.5" step="0.1"></label>
           <label class="f">Lối đi giữa hàng (m)<input data-cfg="rowGap" type="number" min="0.5" step="0.1"></label>
         </div>
@@ -256,7 +257,7 @@ const chairM = () => clamp(num(state.cfg.chairDepth, 0.45), 0.3, 0.8);
 const DEFAULTS = {
   roomWidth: 24, roomHeight: 36, stageWidth: 8, stageDepth: 3, ledWidth: 6, stageTop: 1.4, stageGap: 2.5,
   rowPattern: "4,4,4,4,4,5", seatsPerTable: 10, vipCount: 2,
-  tableDiameter: 1.8, chairDepth: 0.45, tableGap: 1.6, rowGap: 1.6
+  tableDiameter: 1.8, chairDepth: 0.45, measureFrom: "table", tableGap: 1.6, rowGap: 1.6
 };
 const ICONS = [["📦","Thùng / vật dụng"],["🎧","Âm thanh"],["💡","Ánh sáng"],["🛎️","Check-in"],["📸","Photobooth"],["🪧","Banner"],["🎤","Micro"],["🔊","Loa"],["🖥️","Màn hình"],["🎀","Trang trí"],["🍸","Bar / buffet"],["🚶","Lối đi"],["🚪","Cửa ra vào"],["🎁","Quà tặng"],["🏆","Cúp / vinh danh"],["🏛️","Cột / tường"]];
 const COLORS = [["#2a7a78","Xanh ngọc"],["#8a5cf6","Tím"],["#d97706","Cam"],["#2563eb","Xanh dương"],["#be185d","Hồng đậm"],["#475569","Xám xanh"]];
@@ -320,7 +321,10 @@ function normEq(e) {
 }
 
 /* ==================== HÌNH HỌC ==================== */
-const foot = () => num(state.cfg.tableDiameter, 1.8) + chairM() * 2;   // đường kính tính cả ghế
+const foot = () => num(state.cfg.tableDiameter, 1.8) + chairM() * 2;
+// Khoảng cách đo từ MÉP BÀN (mặc định) hoặc lưng ghế — ghế linh động nên mép bàn là chuẩn
+const measureByChair = () => state.cfg.measureFrom === "chair";
+const measureD = () => measureByChair() ? foot() : num(state.cfg.tableDiameter, 1.8);   // đường kính tính cả ghế
 const room = () => ({ w: clamp(num(state.cfg.roomWidth, 24), 8, 120), h: clamp(num(state.cfg.roomHeight, 36), 8, 200) });
 const stageBottom = () => stageTopM() + clamp(num(state.cfg.stageDepth, 3), 1, 15);
 
@@ -330,8 +334,8 @@ function parsePattern() {
 }
 function autoPos(t) {
   const pattern = parsePattern(), n = pattern[t.row - 1] || 1, F = foot(), r = room();
-  const step = F + num(state.cfg.tableGap, 1.6);
-  const rowStep = F + num(state.cfg.rowGap, 1.6);
+  const step = Math.max(F, measureD() + num(state.cfg.tableGap, 1.6));
+  const rowStep = Math.max(F, measureD() + num(state.cfg.rowGap, 1.6));
   return {
     x: r.w / 2 + (t.order - 1 - (n - 1) / 2) * step,
     y: stageBottom() + num(state.cfg.stageGap, 2.5) + F / 2 + (t.row - 1) * rowStep
@@ -377,7 +381,7 @@ function syncPatternFromTables() {
 function measurements() {
   if (state.sel?.type !== "table" || isMulti()) return [];
   const base = state.tables.find((t) => t.id === state.sel.id); if (!base) return [];
-  const R = foot() / 2, box = (t) => ({ t, l: t.x - R, r: t.x + R, tp: t.y - R, b: t.y + R });
+  const R = measureD() / 2, box = (t) => ({ t, l: t.x - R, r: t.x + R, tp: t.y - R, b: t.y + R });
   const B = box(base), best = {};
   const ov = (a1, a2, b1, b2) => Math.min(a2, b2) - Math.max(a1, b1);
   state.tables.filter((t) => t.id !== base.id).map(box).forEach((C) => {
@@ -685,7 +689,7 @@ function alignTables(kind) {
   const L = selectedTables(); if (!L.length || (L.length < 2 && !["center", "auto"].includes(kind))) return;
   const r = room(), F = foot(), mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
   const byX = [...L].sort((a, b) => a.x - b.x), byY = [...L].sort((a, b) => a.y - b.y);
-  const step = F + num(state.cfg.tableGap, 1.6), rstep = F + num(state.cfg.rowGap, 1.6);
+  const step = Math.max(F, measureD() + num(state.cfg.tableGap, 1.6)), rstep = Math.max(F, measureD() + num(state.cfg.rowGap, 1.6));
   const msg = {
     row() { const y = mean(L.map((t) => t.y)); L.forEach((t) => (t.y = y)); return "Đã gióng thẳng hàng ngang"; },
     col() { const x = mean(L.map((t) => t.x)); L.forEach((t) => (t.x = x)); return "Đã gióng thẳng cột dọc"; },
@@ -809,7 +813,7 @@ $("gridToggle").onchange = (e) => (state.grid = e.target.checked);
 /* ==================== XUẤT FILE ==================== */
 function buildSvg() {
   // Xuất ảnh: tỉ lệ lớn hơn màn hình (48px/m) để chữ đo khoảng cách không đè lên ghế
-  const P = 48, r = room(), F = foot(), RF = F / 2, W = r.w * P, H = r.h * P;
+  const P = 48, r = room(), F = foot(), RF = F / 2, RM = measureD() / 2, W = r.w * P, H = r.h * P;
   const PADL = 46, PADT = 70, PADR = 54, PADB = 150;      // lề cho thước đo & chú thích
   const core = num(state.cfg.tableDiameter, 1.8) * P / 2;
   const sw = clamp(num(state.cfg.stageWidth, 8), 2, r.w), sx = (r.w - sw) / 2, sy = stageTopM(), sbm = stageBottom();
@@ -865,24 +869,24 @@ function buildSvg() {
   }
   // 1) bàn ↔ bàn: mọi cặp bàn kề nhau (khe < 1.6m, không bị bàn khác chắn)
   state.tables.forEach((a, i) => state.tables.slice(i + 1).forEach((b) => {
-    const d = Math.hypot(a.x - b.x, a.y - b.y), g = d - F;
-    if (g > 1.6 || blocked(a.x, a.y, b.x, b.y, [a, b])) return;
+    const d = Math.hypot(a.x - b.x, a.y - b.y), g = d - 2 * RM;
+    if (d - F > 1.6 || blocked(a.x, a.y, b.x, b.y, [a, b])) return;     // chỉ đo các bàn kề nhau
     const ux = (b.x - a.x) / d, uy = (b.y - a.y) / d;
     stats.tt.push(g);
-    dim(a.x + ux * RF, a.y + uy * RF, b.x - ux * RF, b.y - uy * RF, Math.max(0, g), "#c44d58");
+    dim(a.x + ux * RM, a.y + uy * RM, b.x - ux * RM, b.y - uy * RM, Math.max(0, g), "#c44d58");
   }));
   // 2) sân khấu ↔ bàn gần sân khấu
   state.tables.forEach((t) => {
-    const px = clamp(t.x, sx, sx + sw), py = clamp(t.y, sy, sbm), d = Math.hypot(t.x - px, t.y - py), g = d - RF;
+    const px = clamp(t.x, sx, sx + sw), py = clamp(t.y, sy, sbm), d = Math.hypot(t.x - px, t.y - py), g = d - RM;
     if (g > 3.5 || blocked(px, py, t.x, t.y, [t])) return;
     stats.stage.push(g);
-    dim(px, py, t.x - (t.x - px) / d * RF, t.y - (t.y - py) / d * RF, Math.max(0, g), "#b54832");
+    dim(px, py, t.x - (t.x - px) / d * RM, t.y - (t.y - py) / d * RM, Math.max(0, g), "#b54832");
   });
   // 3) bàn ↔ tường: mỗi phía trái / phải / sau lấy bàn sát tường nhất
   const walls = {
-    "trái": (t) => [t.x - RF, 0, t.y, t.x - RF, t.y],
-    "phải": (t) => [r.w - t.x - RF, r.w, t.y, t.x + RF, t.y],
-    "sau": (t) => [r.h - t.y - RF, t.x, r.h, t.x, t.y + RF]
+    "trái": (t) => [t.x - RM, 0, t.y, t.x - RM, t.y],
+    "phải": (t) => [r.w - t.x - RM, r.w, t.y, t.x + RM, t.y],
+    "sau": (t) => [r.h - t.y - RM, t.x, r.h, t.x, t.y + RM]
   };
   Object.entries(walls).forEach(([side, f]) => {
     // ưu tiên bàn không có cửa/khu vực nằm thẳng phía tường đó (tránh 2 nhãn chồng nhau)
@@ -904,8 +908,8 @@ function buildSvg() {
     });
     if (!best || best.d - RF > 3 || best.d === 0) return;
     const { t, px, py, d } = best;
-    stats.eq.push([e.name, d - RF]);
-    dim(px, py, t.x - (t.x - px) / d * RF, t.y - (t.y - py) / d * RF, Math.max(0, d - RF), "#7c3aed");
+    stats.eq.push([e.name, d - RM]);
+    dim(px, py, t.x - (t.x - px) / d * RM, t.y - (t.y - py) / d * RM, Math.max(0, d - RM), "#7c3aed");
   });
 
   /* ---------- thước kích thước phòng ---------- */
@@ -931,7 +935,7 @@ function buildSvg() {
     ${lines.map((s, i) => txt(14, ly + 22 + i * 19, s, 12, "#3d2e28", 'text-anchor="start" font-weight="600"')).join("")}
     ${[["#c44d58", "Bàn ↔ bàn"], ["#b54832", "Sân khấu ↔ bàn"], ["#2563eb", "Bàn ↔ tường"], ["#7c3aed", "Cửa / khu vực ↔ bàn"]].map(([c, n], i) =>
       `<line x1="${14 + i * 170}" y1="${ly + 102}" x2="${44 + i * 170}" y2="${ly + 102}" stroke="${c}" stroke-width="2" stroke-dasharray="5 3"/>${txt(50 + i * 170, ly + 106, n, 11, c, 'text-anchor="start"')}`).join("")}
-    ${txt(W - 14, ly + 106, `Khoảng cách đo từ lưng ghế (ghế sâu ${chairM()}m, đặt sát bàn)`, 11, "#7d6f68", 'text-anchor="end" font-weight="600"')}
+    ${txt(W - 14, ly + 106, measureByChair() ? `Khoảng cách đo từ lưng ghế (ghế sâu ${chairM()}m, đặt sát bàn)` : "Khoảng cách đo từ mép bàn đến mép bàn", 11, "#7d6f68", 'text-anchor="end" font-weight="600"')}
   </g>`;
 
   const VW = W + PADL + PADR, VH = H + PADT + PADB;
