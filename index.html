@@ -147,6 +147,8 @@
   <input id="layoutName" class="name-input" placeholder="Tên layout (VD: YEP 2026)" title="Tên này dùng làm tên file khi lưu">
   <span class="save-state" id="saveState"></span>
   <div class="stats" id="stats"></div>
+  <button class="btn" id="undoBtn" title="Hoàn tác (Ctrl+Z)" disabled>↶</button>
+  <button class="btn" id="redoBtn" title="Làm lại (Ctrl+Y)" disabled>↷</button>
   <button class="btn" id="openBtn" title="Mở file .evl đã lưu (Ctrl+O)">📂 Mở file</button>
   <button class="btn primary" id="saveBtn" title="Lưu layout ra file (Ctrl+S)">💾 Lưu file</button>
   <div class="menu">
@@ -288,7 +290,33 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch {} }
 };
 let saveTimer;
+/* ---------- Hoàn tác / làm lại (Ctrl+Z / Ctrl+Y) ---------- */
+let hist = [], hpos = -1, restoring = false;
+const snap = () => JSON.stringify({ version: 2, name: state.name, config: state.cfg, tables: state.tables, equipments: state.eqs });
+function snapshot() {
+  if (restoring) return;
+  const j = snap(); if (hist[hpos] === j) return;
+  hist = hist.slice(0, hpos + 1); hist.push(j);
+  if (hist.length > 150) hist.shift();
+  hpos = hist.length - 1; updateUndoUI();
+}
+function updateUndoUI() {
+  const u = document.getElementById("undoBtn"), r = document.getElementById("redoBtn");
+  if (u) u.disabled = hpos <= 0; if (r) r.disabled = hpos >= hist.length - 1;
+}
+function restore(step) {
+  const k = hpos + step; if (k < 0 || k >= hist.length) return toast(step < 0 ? "Không còn thao tác để hoàn tác" : "Không còn thao tác để làm lại");
+  const keepSel = state.sel ? { ...state.sel } : null, keepMulti = [...state.multi];
+  restoring = true; hpos = k;
+  load(JSON.parse(hist[k]));
+  if (keepSel && (keepSel.type === "table" ? state.tables : state.eqs).some((x) => x.id === keepSel.id)) state.sel = keepSel;
+  state.multi = new Set(keepMulti.filter((id) => state.tables.some((t) => t.id === id)));
+  $("layoutName").value = state.name; writeCfgInputs(); render(); save();
+  restoring = false; updateUndoUI();
+  toast(step < 0 ? "↶ Đã hoàn tác" : "↷ Đã làm lại");
+}
 function save() {
+  snapshot();
   markDirty(true);
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => store.set(STORAGE_KEY, JSON.stringify(serialize())), 250);
@@ -1112,7 +1140,7 @@ async function openFromFile(file, handle = null) {
     fileHandle = handle; $("layoutName").value = state.name;
     writeCfgInputs(); fitZoom(); render();
     store.set(STORAGE_KEY, JSON.stringify(serialize()));
-    markDirty(false); toast(`Đã mở ${file.name} · ${state.tables.length} bàn`);
+    snapshot(); markDirty(false); toast(`Đã mở ${file.name} · ${state.tables.length} bàn`);
   } catch (err) { alert("Không mở được file: " + err.message); }
 }
 
@@ -1139,6 +1167,11 @@ document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveFile(e.shiftKey); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") { e.preventDefault(); openFile(); return; }
   if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+    const k = e.key.toLowerCase();
+    if (k === "z") { e.preventDefault(); return restore(e.shiftKey ? 1 : -1); }
+    if (k === "y") { e.preventDefault(); return restore(1); }
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "g") { e.preventDefault(); return e.shiftKey ? ungroupSelected() : groupSelected(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") { e.preventDefault(); return selectMany(state.tables.map((t) => t.id)); }
   if (e.key === "Escape" && state.sel) { clearSel(); render(); }
@@ -1166,7 +1199,8 @@ let loaded = false;
 try { loaded = load(JSON.parse(store.get(STORAGE_KEY))); } catch {}
 if (!loaded) { rebuildTables(); placeTables(true); }
 writeCfgInputs(); $("layoutName").value = state.name;
-fitZoom(); render();
+fitZoom(); render(); snapshot();
+$("undoBtn").onclick = () => restore(-1); $("redoBtn").onclick = () => restore(1);
 $("saveState").textContent = loaded ? "Bản nháp trên trình duyệt" : "";
 window.addEventListener("resize", () => { clearTimeout(window.__rz); window.__rz = setTimeout(() => { fitZoom(); render(); }, 200); });
 })();
