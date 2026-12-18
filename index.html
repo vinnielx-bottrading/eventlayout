@@ -65,7 +65,14 @@
   details.sec:not([open])>summary::after{transform:rotate(-90deg)}
   .sec-body{padding:0 16px 14px;display:flex;flex-direction:column;gap:8px}
   .presets{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-  .presets button{text-align:left;font-weight:600;font-size:12px}
+  .presets button{text-align:left;font-weight:600;font-size:12px;padding:6px 8px}
+  .presets button small{display:block;font-weight:500;color:var(--muted);font-size:10.5px}
+  .eq-label{position:absolute;z-index:4;pointer-events:none;transform:translateX(-50%);white-space:nowrap;font-size:10px;font-weight:800;background:rgba(255,255,255,.9);border-radius:999px;padding:0 6px}
+  .stagebox,.led{cursor:pointer}
+  .stagebox.sel{outline:3px solid rgba(192,102,43,.45)}
+  .led.sel{outline:3px solid rgba(83,96,159,.5)}
+  .rh{position:absolute;width:12px;height:12px;background:#fff;border:2px solid var(--accent);border-radius:3px;z-index:12}
+  .rh.ew{cursor:ew-resize}.rh.ns{cursor:ns-resize}
 
   /* ---------- Canvas ---------- */
   .stage-wrap{display:flex;flex-direction:column;min-width:0;min-height:0}
@@ -178,6 +185,7 @@
           <label class="f">Rộng sân khấu (m)<input data-cfg="stageWidth" type="number" min="2" step="0.5"></label>
           <label class="f">Sâu sân khấu (m)<input data-cfg="stageDepth" type="number" min="1" step="0.5"></label>
           <label class="f">Rộng màn LED (m)<input data-cfg="ledWidth" type="number" min="1" step="0.5"></label>
+          <label class="f">Dày màn LED (m)<input data-cfg="ledDepth" type="number" min="0.1" step="0.05"></label>
           <label class="f">SK → hàng 1 (m)<input data-cfg="stageGap" type="number" min="0.5" step="0.1"></label>
           <label class="f">SK cách tường sau (m)<input data-cfg="stageTop" type="number" min="0" step="0.1"></label>
         </div>
@@ -257,23 +265,28 @@ const PX = 30;                         // pixel / mét
 const STORAGE_KEY = "kafkax-event-layout-v2";
 // Sân khấu cách tường sau "stageTop" m; màn LED nằm ngay sau sân khấu
 const stageTopM = () => clamp(num(state.cfg.stageTop, 1.4), 0, 10);
-const ledTopM = () => stageTopM() >= 0.6 ? stageTopM() - 0.55 : stageTopM() + 0.08;
+const ledDepthM = () => clamp(num(state.cfg.ledDepth, 0.45), 0.1, 3);
+const ledTopM = () => state.cfg.ledTop !== "" && state.cfg.ledTop != null && Number.isFinite(+state.cfg.ledTop) ? clamp(+state.cfg.ledTop, 0, 30) : (stageTopM() >= 0.6 ? stageTopM() - 0.55 : stageTopM() + 0.08);
 // Chiều sâu ghế quanh bàn (ghế đặt sát bàn, chuẩn bản vẽ mặt bằng) — chỉnh được ở cột trái
 const chairM = () => clamp(num(state.cfg.chairDepth, 0.45), 0.3, 0.8);
 
 const DEFAULTS = {
-  roomWidth: 24, roomHeight: 36, stageWidth: 8, stageDepth: 3, ledWidth: 6, stageTop: 1.4, stageGap: 2.5,
+  roomWidth: 24, roomHeight: 36, stageWidth: 8, stageDepth: 3, ledWidth: 6, ledDepth: 0.45, ledTop: "", stageTop: 1.4, stageGap: 2.5,
   rowPattern: "4,4,4,4,4,5", seatsPerTable: 10, vipCount: 2,
   tableDiameter: 1.8, chairDepth: 0.45, measureFrom: "table", tableGap: 1.6, rowGap: 1.6
 };
 const ICONS = [["📦","Thùng / vật dụng"],["🎧","Âm thanh"],["💡","Ánh sáng"],["🛎️","Check-in"],["📸","Photobooth"],["🪧","Banner"],["🎤","Micro"],["🔊","Loa"],["🖥️","Màn hình"],["🎀","Trang trí"],["🍸","Bar / buffet"],["🚶","Lối đi"],["🚪","Cửa ra vào"],["🎁","Quà tặng"],["🏆","Cúp / vinh danh"],["🏛️","Cột / tường"]];
 const COLORS = [["#2a7a78","Xanh ngọc"],["#8a5cf6","Tím"],["#d97706","Cam"],["#2563eb","Xanh dương"],["#be185d","Hồng đậm"],["#475569","Xám xanh"]];
-const PRESETS = {
-  "Âm thanh ánh sáng": [["Loa trái",.8,.8,"🔊","#8a5cf6"],["Loa phải",.8,.8,"🔊","#8a5cf6"],["Bàn mixer",1.8,.8,"🎧","#475569"],["Cụm đèn",1.2,.8,"💡","#d97706"]],
-  "Check-in": [["Bàn check-in",2.4,.8,"🛎️","#2563eb"],["Standee",.8,.8,"🪧","#2563eb"],["Queue line",1.5,.7,"📦","#475569"]],
-  "Photobooth": [["Backdrop",3,.8,"📸","#be185d"],["Bàn props",1.6,.8,"🎀","#be185d"],["Máy ảnh",.8,.8,"📸","#be185d"]],
-  "Banner": [["Banner ngang",3,.8,"🪧","#d97706"],["Standee trái",.8,.8,"🪧","#d97706"],["Standee phải",.8,.8,"🪧","#d97706"]]
-};
+// Mỗi nút thêm đúng 1 món (trước đây 1 nút thêm cả nhóm 3–4 món nên dễ gây rối)
+const PRESETS = [
+  ["Banner ngang", 3, .8, "🪧", "#d97706"], ["Standee", .8, .8, "🪧", "#d97706"],
+  ["Loa", .8, .8, "🔊", "#8a5cf6"], ["Bàn âm thanh", 1.8, .8, "🎧", "#475569"],
+  ["Cụm đèn", 1.2, .8, "💡", "#d97706"], ["Đèn spotlight", 2, .8, "💡", "#d97706"],
+  ["Bàn check-in", 2.4, .8, "🛎️", "#2563eb"], ["Bàn quà tặng", 2.4, .8, "🎁", "#d97706"],
+  ["Backdrop chụp ảnh", 3, .8, "📸", "#be185d"], ["Bàn kỹ thuật", 1.8, .8, "🎧", "#8a5cf6"],
+  ["Bar / buffet", 3, .8, "🍸", "#2a7a78"], ["Cửa ra vào", 2, .5, "🚪", "#be185d"],
+  ["Cột", .8, .8, "🏛️", "#475569"], ["Lối đi", 1.2, 4, "🚶", "#475569"]
+];
 
 /* ==================== STATE ==================== */
 const state = { name: "", cfg: { ...DEFAULTS }, tables: [], eqs: [], sel: null, multi: new Set(), snap: true, grid: false, zoom: 1, copiedGuests: "", dirty: false };
@@ -457,11 +470,36 @@ function render() {
 
   const led = el("div", "led", "LED SCREEN");
   const lw = clamp(num(state.cfg.ledWidth, 6), 1, r.w);
-  pos(led, (r.w - lw) / 2, ledTopM(), lw, .45);
+  pos(led, (r.w - lw) / 2, ledTopM(), lw, ledDepthM());
 
   const sw = clamp(num(state.cfg.stageWidth, 8), 2, r.w);
   const stg = el("div", "stagebox", "MAIN STAGE");
   pos(stg, (r.w - sw) / 2, stageTopM(), sw, stageBottom() - stageTopM()); roomEl.append(stg, led);
+  if (state.sel?.type === "stage") stg.classList.add("sel");
+  if (state.sel?.type === "led") led.classList.add("sel");
+  stg.addEventListener("pointerdown", (e) => { if (e.target === stg) { e.stopPropagation(); if (state.sel?.type !== "stage") { clearSel(); state.sel = { type: "stage" }; render(); } } });
+  led.addEventListener("pointerdown", (e) => { if (e.target === led) { e.stopPropagation(); if (state.sel?.type !== "led") { clearSel(); state.sel = { type: "led" }; render(); } } });
+  // tay kéo: cạnh phải đổi chiều rộng (sân khấu luôn ở giữa phòng), cạnh dưới đổi chiều sâu
+  const handle = (cls, x, y, onDrag) => {
+    const h = el("div", "rh " + cls); h.style.left = x * PX - 6 + "px"; h.style.top = y * PX - 6 + "px";
+    h.addEventListener("pointerdown", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const rect = roomEl.getBoundingClientRect(), k = PX * state.zoom;
+      const mv = (ev) => { onDrag((ev.clientX - rect.left) / k, (ev.clientY - rect.top) / k); writeCfgInputs(); render(); };
+      const up = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); save(); };
+      window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
+    });
+    roomEl.append(h);
+  };
+  const snap1 = (v) => Math.round(v * 10) / 10;
+  if (state.sel?.type === "stage") {
+    handle("ew", (r.w + sw) / 2, (stageTopM() + stageBottom()) / 2, (mx) => (state.cfg.stageWidth = clamp(snap1(Math.abs(mx - r.w / 2) * 2), 2, r.w)));
+    handle("ns", r.w / 2, stageBottom(), (mx, my) => (state.cfg.stageDepth = clamp(snap1(my - stageTopM()), 1, 15)));
+  }
+  if (state.sel?.type === "led") {
+    handle("ew", (r.w + lw) / 2, ledTopM() + ledDepthM() / 2, (mx) => (state.cfg.ledWidth = clamp(snap1(Math.abs(mx - r.w / 2) * 2), 1, r.w)));
+    handle("ns", r.w / 2, ledTopM() + ledDepthM(), (mx, my) => (state.cfg.ledDepth = clamp(snap1(my - ledTopM()), 0.1, 3)));
+  }
 
   const groups = {}; state.tables.forEach((t) => t.group && (groups[t.group] = groups[t.group] || []).push(t));
   Object.values(groups).forEach((L, gi) => {
@@ -525,13 +563,25 @@ function renderEq(it) {
   const n = el("div", "eq" + (isSel("eq", it.id) ? " sel" : ""));
   pos(n, it.x - it.w / 2, it.y - it.h / 2, it.w, it.h);
   Object.assign(n.style, { borderColor: it.color, color: it.color, background: it.color + "22" });
-  const roomy = it.h * PX >= 40 && it.w * PX >= 60;
+  const textW = (it.name.length + 3) * 6;                       // ước lượng bề rộng chữ (px)
+  const roomy = it.h * PX >= 40 && it.w * PX >= Math.max(60, textW);
+  const fits = !roomy && it.h * PX >= 14 && it.w * PX >= textW * 0.9;   // vừa 1 dòng chữ bên trong
   n.title = `${it.name} · ${it.w.toFixed(1)}×${it.h.toFixed(1)}m${it.note ? " · " + it.note : ""}`;
-  const tall = !roomy && it.h * PX >= 80;   // vùng dài & hẹp (VD: lối đi) → chữ dọc
+  const wrap = !roomy && !fits && it.h * PX >= 26 && it.w * PX >= 60;   // xuống dòng được bên trong
+  const tall = !roomy && !fits && !wrap && it.h * PX >= 80;   // vùng dài & hẹp (VD: lối đi) → chữ dọc
   n.innerHTML = tall ? `<span style="writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap">${esc(it.icon)} ${esc(it.name)}</span>` : roomy ? `<span>${esc(it.icon)} ${esc(it.name)}<small>${it.w.toFixed(1)}×${it.h.toFixed(1)}m${it.note ? " · " + esc(it.note) : ""}</small></span>`
-    : `<span style="font-size:${it.w * PX < 40 ? 15 : 10}px">${esc(it.icon)}${it.w * PX >= 40 ? " " + esc(it.name) : ""}</span>`;
+    : wrap ? `<span style="font-size:10px;line-height:1.15">${esc(it.icon)} ${esc(it.name)}</span>`
+    : fits ? `<span style="font-size:${Math.min(11, it.h * PX * 0.62)}px;white-space:nowrap">${esc(it.icon)} ${esc(it.name)}</span>`
+    : `<span style="font-size:${Math.min(15, it.h * PX * 0.6)}px">${esc(it.icon)}</span>`;
   n.addEventListener("pointerdown", (e) => startDrag(e, "eq", it, n, it.w, it.h));
   roomEl.append(n);
+  if (!roomy && !tall && !fits && !wrap) {   // món nhỏ: ghi tên ngay bên dưới (hoặc bên trên nếu sát tường dưới)
+    const lab = el("div", "eq-label", it.name), yb = it.y + it.h / 2;
+    // ghi bên dưới; nếu dưới sát tường hoặc đụng vật khác thì ghi bên trên
+    const below = yb < room().h - 0.6 && !state.eqs.some((o) => o !== it && Math.abs(o.x - it.x) < o.w / 2 + 1 && o.y - o.h / 2 > yb - 0.05 && o.y - o.h / 2 < yb + 0.7);
+    Object.assign(lab.style, { left: it.x * PX + "px", top: (below ? (it.y + it.h / 2) * PX + 2 : (it.y - it.h / 2) * PX - 15) + "px", color: it.color });
+    n._label = lab; roomEl.append(lab);
+  }
 }
 
 const MCOLOR = { table: "#c44d58", stage: "#b54832", wall: "#2563eb", eq: "#7c3aed" };
@@ -594,6 +644,21 @@ function renderInspector() {
   const box = $("inspector"), s = state.sel;
   const t = s?.type === "table" && state.tables.find((x) => x.id === s.id);
   const e = s?.type === "eq" && state.eqs.find((x) => x.id === s.id);
+  if (s?.type === "stage" || s?.type === "led") {
+    const isStage = s.type === "stage";
+    const f = isStage
+      ? [["stageWidth", "Rộng (m)", 2, state.cfg.stageWidth], ["stageDepth", "Sâu (m)", 1, state.cfg.stageDepth], ["stageTop", "Cách tường sau (m)", 0, state.cfg.stageTop], ["stageGap", "Cách hàng bàn đầu (m)", 0.5, state.cfg.stageGap]]
+      : [["ledWidth", "Rộng (m)", 1, state.cfg.ledWidth], ["ledDepth", "Dày (m)", 0.1, ledDepthM()], ["ledTop", "Cách tường sau (m)", 0, ledTopM().toFixed(2)]];
+    box.innerHTML = `
+      <div><h3>${isStage ? "🎭 Sân khấu" : "🖥️ Màn hình LED"}</h3><div class="meta">${isStage ? `${num(state.cfg.stageWidth, 8)}m × ${(stageBottom() - stageTopM()).toFixed(1)}m` : `${num(state.cfg.ledWidth, 6)}m × ${ledDepthM()}m`} · luôn nằm giữa phòng</div></div>
+      <div class="grid2">${f.map(([k, lab, mn, v]) => `<label class="f">${lab}<input data-sk="${k}" type="number" min="${mn}" step="0.1" value="${v}"></label>`).join("")}</div>
+      <p class="hint">Hoặc kéo ô vuông trắng ở cạnh phải (đổi chiều rộng) và cạnh dưới (đổi chiều sâu/dày) trên sơ đồ.${isStage ? "" : " Xóa trống ô \"Cách tường sau\" để LED tự đặt ngay sau sân khấu."}</p>`;
+    box.querySelectorAll("[data-sk]").forEach((inp) => inp.addEventListener("change", () => {
+      const k = inp.dataset.sk; state.cfg[k] = k === "ledTop" && inp.value === "" ? "" : num(inp.value, DEFAULTS[k]);
+      writeCfgInputs(); render(); save();
+    }));
+    return;
+  }
   if (isMulti()) {
     const L = selectedTables();
     box.innerHTML = `
@@ -763,7 +828,7 @@ function startDrag(ev, type, obj, node, w, h) {
     });
     items.forEach((it) => {
       it.g.x = it.ox + dx; it.g.y = it.oy + dy;
-      if (it.node) { it.node.style.left = (it.g.x - it.w / 2) * PX + "px"; it.node.style.top = (it.g.y - it.h / 2) * PX + "px"; }
+      if (it.node) { it.node.style.left = (it.g.x - it.w / 2) * PX + "px"; it.node.style.top = (it.g.y - it.h / 2) * PX + "px"; if (it.node._label) it.node._label.style.display = "none"; }
     });
     drawGuides(gx != null && Math.abs(base.ox + dx - gx) < 1e-6 ? gx : null, gy != null && Math.abs(base.oy + dy - gy) < 1e-6 ? gy : null);
   };
@@ -830,9 +895,22 @@ function removeTable(id) {
   cleanGroups(); syncPatternFromTables(); clearSel(); render(); save(); toast("Đã xóa " + t.code);
 }
 function addEq(spec) {
-  const r = room(), n = state.eqs.length;
-  const it = normEq({ ...spec, x: 2 + (n % 5) * 2.4, y: r.h - 1.5 - Math.floor(n / 5) * 1.6 });
-  it.x = clamp(it.x, it.w / 2, r.w - it.w / 2); it.y = clamp(it.y, it.h / 2, r.h - it.h / 2);
+  const r = room(), it = normEq({ ...spec });
+  // tìm chỗ trống gần giữa phòng để món mới không đè lên bàn / sân khấu / vật khác
+  const F = foot(), sw = num(state.cfg.stageWidth, 8);
+  const free = (x, y) => {
+    const L = x - it.w / 2 - 0.3, R = x + it.w / 2 + 0.3, T = y - it.h / 2 - 0.3, B = y + it.h / 2 + 0.3;
+    if (L < 0 || R > r.w || T < 0 || B > r.h) return false;
+    const hit = (x0, y0, x1, y1) => L < x1 && R > x0 && T < y1 && B > y0;
+    if (hit((r.w - sw) / 2, stageTopM(), (r.w + sw) / 2, stageBottom())) return false;
+    if (state.tables.some((t) => hit(t.x - F / 2, t.y - F / 2, t.x + F / 2, t.y + F / 2))) return false;
+    return !state.eqs.some((e) => hit(e.x - e.w / 2, e.y - e.h / 2, e.x + e.w / 2, e.y + e.h / 2));
+  };
+  let best = null;
+  for (let y = it.h / 2 + 0.3; y <= r.h - it.h / 2; y += 0.25)
+    for (let x = it.w / 2 + 0.3; x <= r.w - it.w / 2; x += 0.25)
+      if (free(x, y)) { const d = Math.hypot(x - r.w / 2, (y - r.h / 2) * 0.8); if (!best || d < best.d) best = { x, y, d }; }
+  Object.assign(it, best ? { x: best.x, y: best.y } : { x: r.w / 2, y: r.h - it.h / 2 - 0.3 });
   state.eqs.push(it); return it;
 }
 
@@ -870,11 +948,12 @@ $("addEqBtn").onclick = () => {
   const it = addEq({ name: $("newEqName").value.trim() || `Công cụ ${state.eqs.length + 1}`, w: num($("newEqW").value, 1.8), h: num($("newEqH").value, .8), icon: $("newEqIcon").value, color: $("newEqColor").value });
   $("newEqName").value = ""; select("eq", it.id); save(); toast("Đã thêm " + it.name);
 };
-$("presets").innerHTML = Object.keys(PRESETS).map((k) => `<button class="btn" data-preset="${k}">${k}</button>`).join("");
+$("presets").innerHTML = PRESETS.map(([n, w, h, ic], i) => `<button class="btn" data-preset="${i}">${ic} ${n}<small>${w} × ${h}m</small></button>`).join("");
 $("presets").addEventListener("click", (e) => {
-  const k = e.target.closest("[data-preset]")?.dataset.preset; if (!k) return;
-  let last; PRESETS[k].forEach(([name, w, h, icon, color]) => (last = addEq({ name, w, h, icon, color })));
-  select("eq", last.id); save(); toast("Đã thêm nhóm " + k);
+  const k = e.target.closest("[data-preset]")?.dataset.preset; if (k == null) return;
+  const [name, w, h, icon, color] = PRESETS[k];
+  const it = addEq({ name, w, h, icon, color });
+  select("eq", it.id); save(); toast(`Đã thêm ${name} — kéo tới chỗ cần đặt`);
 });
 
 /* ---------- Zoom ---------- */
@@ -1050,7 +1129,7 @@ ${state.name ? txt(-PADL + 8, -PADT + 22, state.name, 16, "#3d2e28", 'text-ancho
 <rect x="0" y="0" width="${W}" height="${H}" rx="10" fill="#fffaf3" stroke="#c6a98a" stroke-width="2" stroke-dasharray="8 6"/>
 ${ruler.join("")}
 <rect x="${X(sx)}" y="${X(sy)}" width="${X(sw)}" height="${X(sbm - sy)}" rx="14" fill="#e6d5c4" stroke="#b99774" stroke-width="1.5"/>${txt(r.w / 2 * P, (sy + sbm) / 2 * P + 2, "MAIN STAGE", 18, "#5b4636")}${txt(r.w / 2 * P, (sy + sbm) / 2 * P + 20, `${sw}m × ${(sbm - sy).toFixed(1)}m`, 11, "#7d6450")}
-<rect x="${X((r.w - lw) / 2)}" y="${X(ledTopM())}" width="${X(lw)}" height="${X(.45)}" rx="6" fill="#2f3347"/>${txt(r.w / 2 * P, ledTopM() * P + 15, "LED SCREEN", 11, "#fff")}
+<rect x="${X((r.w - lw) / 2)}" y="${X(ledTopM())}" width="${X(lw)}" height="${X(ledDepthM())}" rx="6" fill="#2f3347"/>${txt(r.w / 2 * P, (ledTopM() + ledDepthM() / 2) * P + 4, "LED SCREEN", 11, "#fff")}
 ${eqs}${tables}${dims.join("")}${legend}</svg>`;
 }
 function download(blob, name) { const u = URL.createObjectURL(blob), a = document.createElement("a"); a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); }
@@ -1187,7 +1266,7 @@ document.addEventListener("keydown", (e) => {
     });
     render(); save(); return;
   }
-  if ((e.key === "Delete" || e.key === "Backspace") && state.sel) {
+  if ((e.key === "Delete" || e.key === "Backspace") && state.sel && /table|eq/.test(state.sel.type)) {
     e.preventDefault();
     if (state.sel.type === "table") removeTable(state.sel.id);
     else { state.eqs = state.eqs.filter((x) => x.id !== state.sel.id); clearSel(); render(); save(); }
