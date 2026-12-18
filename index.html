@@ -108,6 +108,11 @@
   .tg{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--muted);cursor:pointer;user-select:none}
   .align-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
   .align-grid .btn{text-align:left;font-size:12px;white-space:normal;min-width:0;padding:7px 8px}
+  .mlayer{position:absolute;left:0;top:0;z-index:9;pointer-events:none;overflow:visible;font-family:inherit}
+  .mlayer g{pointer-events:auto}
+  .grp-box{position:absolute;z-index:1;pointer-events:none;border:2px dashed #0d9488;border-radius:16px;background:rgba(13,148,136,.05)}
+  .grp-tag{position:absolute;top:-11px;left:10px;background:#0d9488;color:#fff;font-size:10px;font-weight:800;border-radius:999px;padding:1px 8px;white-space:nowrap}
+  .tbl .gbadge{position:absolute;right:2px;bottom:2px;font-size:11px;z-index:3}
   .mline{position:absolute;pointer-events:none;z-index:6}
   .mline.h{border-top:2px dashed var(--measure);height:0}
   .mline.v{border-left:2px dashed var(--measure);width:0}
@@ -309,7 +314,7 @@ function normTable(t, i) {
     row: t.row || 1, order: t.order || 1, vip: !!t.vip, company: t.company || "", note: t.note || "",
     seats: clamp(num(t.seats, state.cfg.seatsPerTable), 2, 20),
     guests: Array.isArray(t.guests) ? t.guests.filter(Boolean) : [],
-    x: Number.isFinite(t.x) ? t.x : null, y: Number.isFinite(t.y) ? t.y : null, moved: !!t.moved, customSeats: !!t.customSeats
+    x: Number.isFinite(t.x) ? t.x : null, y: Number.isFinite(t.y) ? t.y : null, moved: !!t.moved, customSeats: !!t.customSeats, group: t.group || null
   };
 }
 function normEq(e) {
@@ -378,26 +383,37 @@ function syncPatternFromTables() {
 }
 
 /* Khoảng cách từ bàn đang chọn tới bàn gần nhất 4 phía (tính từ mép ghế) */
+/* Khoảng cách từ bàn đang chọn tới MỌI vật xung quanh: bàn kề, sân khấu, tường, cửa/khu vực */
 function measurements() {
   if (state.sel?.type !== "table" || isMulti()) return [];
   const base = state.tables.find((t) => t.id === state.sel.id); if (!base) return [];
-  const R = measureD() / 2, box = (t) => ({ t, l: t.x - R, r: t.x + R, tp: t.y - R, b: t.y + R });
-  const B = box(base), best = {};
-  const ov = (a1, a2, b1, b2) => Math.min(a2, b2) - Math.max(a1, b1);
-  state.tables.filter((t) => t.id !== base.id).map(box).forEach((C) => {
-    const oy = ov(B.tp, B.b, C.tp, C.b), ox = ov(B.l, B.r, C.l, C.r), my = (Math.max(B.tp, C.tp) + Math.min(B.b, C.b)) / 2, mx = (Math.max(B.l, C.l) + Math.min(B.r, C.r)) / 2;
-    const cand = [
-      ["Trái", C.r <= B.l && oy > .3, { h: 1, a: C.r, b: B.l, at: my }],
-      ["Phải", C.l >= B.r && oy > .3, { h: 1, a: B.r, b: C.l, at: my }],
-      ["Trên", C.b <= B.tp && ox > .3, { h: 0, a: C.b, b: B.tp, at: mx }],
-      ["Dưới", C.tp >= B.b && ox > .3, { h: 0, a: B.b, b: C.tp, at: mx }]
-    ];
-    cand.forEach(([side, ok, m]) => {
-      if (!ok) return; const d = m.b - m.a;
-      if (!best[side] || d < best[side].d) best[side] = { side, d, peer: C.t.code, ...m };
-    });
+  const r = room(), RM = measureD() / 2, RF = foot() / 2, out = [];
+  const blocked = (ax, ay, bx, by) => state.tables.some((t) => {
+    if (t === base) return false;
+    const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy || 1, k = clamp(((t.x - ax) * dx + (t.y - ay) * dy) / L, 0, 1);
+    return k > 0.02 && k < 0.98 && Math.hypot(ax + k * dx - t.x, ay + k * dy - t.y) < RF - 0.05;
   });
-  return Object.values(best);
+  // điểm gần nhất trên hình chữ nhật → đoạn đo từ mép bàn
+  const toRect = (x0, y0, x1, y1, kind, peer, max) => {
+    const px = clamp(base.x, x0, x1), py = clamp(base.y, y0, y1), d = Math.hypot(base.x - px, base.y - py);
+    if (!d || d - RM > max || blocked(base.x, base.y, px, py)) return;
+    out.push({ kind, peer, d: d - RM, ax: base.x + (px - base.x) / d * RM, ay: base.y + (py - base.y) / d * RM, bx: px, by: py });
+  };
+  state.tables.forEach((t) => {
+    if (t === base) return;
+    const d = Math.hypot(t.x - base.x, t.y - base.y);
+    if (d - 2 * RM > 3 || blocked(base.x, base.y, t.x, t.y)) return;
+    const ux = (t.x - base.x) / d, uy = (t.y - base.y) / d;
+    out.push({ kind: "table", peer: t.code, d: d - 2 * RM, ax: base.x + ux * RM, ay: base.y + uy * RM, bx: t.x - ux * RM, by: t.y - uy * RM });
+  });
+  const sw = clamp(num(state.cfg.stageWidth, 8), 2, r.w);
+  toRect((r.w - sw) / 2, stageTopM(), (r.w + sw) / 2, stageBottom(), "stage", "Sân khấu", 5);
+  state.eqs.forEach((e) => toRect(e.x - e.w / 2, e.y - e.h / 2, e.x + e.w / 2, e.y + e.h / 2, "eq", e.name, 3));
+  [["Tường trái", base.x - RM, 0, base.y], ["Tường phải", r.w - base.x - RM, r.w, base.y], ["Tường sau", r.h - base.y - RM, base.x, r.h]].forEach(([n, g, wx, wy]) => {
+    if (g > 2.5) return;
+    out.push({ kind: "wall", peer: n, d: g, ax: n === "Tường sau" ? base.x : base.x + Math.sign(wx - base.x) * RM, ay: n === "Tường sau" ? base.y + RM : base.y, bx: wx, by: wy });
+  });
+  return out;
 }
 
 /* ==================== RENDER ==================== */
@@ -419,6 +435,14 @@ function render() {
   const stg = el("div", "stagebox", "MAIN STAGE");
   pos(stg, (r.w - sw) / 2, stageTopM(), sw, stageBottom() - stageTopM()); roomEl.append(stg, led);
 
+  const groups = {}; state.tables.forEach((t) => t.group && (groups[t.group] = groups[t.group] || []).push(t));
+  Object.values(groups).forEach((L, gi) => {
+    const R = foot() / 2 + 0.25, x0 = Math.min(...L.map((t) => t.x)) - R, x1 = Math.max(...L.map((t) => t.x)) + R;
+    const y0 = Math.min(...L.map((t) => t.y)) - R, y1 = Math.max(...L.map((t) => t.y)) + R;
+    const bx = el("div", "grp-box"); pos(bx, x0, y0, x1 - x0, y1 - y0);
+    if (!L.some((t) => isSel("table", t.id))) bx.style.opacity = .35;
+    bx.append(el("div", "grp-tag", `🔗 Nhóm ${gi + 1} · ${L.length} bàn`)); roomEl.append(bx);
+  });
   state.tables.forEach(renderTable);
   state.eqs.forEach(renderEq);
   renderMeasures();
@@ -454,6 +478,7 @@ function renderTable(t) {
     b.append(s);
   }
   if (t.vip) b.append(el("div", "tag vip", "VIP"));
+  if (t.group) { const gb = el("div", "gbadge", "🔗"); gb.title = "Thuộc nhóm (Alt + kéo để di chuyển riêng)"; b.append(gb); }
   if (t.company) b.append(el("div", "tag co", t.company));
   const add = el("div", "act add", "+"); add.title = "Thêm bàn cùng hàng";
   const del = el("div", "act del", "×"); del.title = "Xóa bàn này";
@@ -481,22 +506,36 @@ function renderEq(it) {
   roomEl.append(n);
 }
 
+const MCOLOR = { table: "#c44d58", stage: "#b54832", wall: "#2563eb", eq: "#7c3aed" };
 function renderMeasures() {
   const ms = measurements(), info = $("measureInfo");
-  info.textContent = ms.length ? "Khoảng trống: " + ms.map((m) => `${m.side} ${m2(m.d)}`).join(" · ")
-    : isMulti() ? `Đang chọn ${state.multi.size} bàn — dùng nút gióng ở cột phải` : state.sel?.type === "table" ? "Bàn này không có bàn kề cùng hàng/cột" : "Chọn 1 bàn để xem khoảng cách tới bàn gần nhất";
+  const near = [...ms].sort((a, b) => a.d - b.d).slice(0, 3);
+  info.textContent = ms.length ? "Gần nhất: " + near.map((m) => `${m.peer} ${m2(Math.max(0, m.d))}`).join(" · ")
+    : isMulti() ? `Đang chọn ${state.multi.size} bàn — kéo để di chuyển cả nhóm, dùng nút ở cột phải`
+    : state.sel?.type === "table" ? "Không có vật nào trong phạm vi 3m" : "Chọn 1 bàn để xem khoảng cách tới các vật xung quanh";
+  if (!ms.length) return;
+  // Vẽ bằng SVG; cỡ chữ chia cho mức zoom để luôn nhỏ gọn ~10px trên màn hình
+  const r = room(), z = state.zoom, fs = 10 / z, sw = 1.3 / z, ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", "mlayer"); svg.setAttribute("width", r.w * PX); svg.setAttribute("height", r.h * PX);
+  const boxes = [];
   ms.forEach((m) => {
-    const line = el("div", "mline " + (m.h ? "h" : "v")), lab = el("div", "mlabel", m2(m.d));
-    lab.title = "Đến " + m.peer;
-    if (m.h) {
-      Object.assign(line.style, { left: m.a * PX + "px", top: m.at * PX + "px", width: (m.b - m.a) * PX + "px" });
-      Object.assign(lab.style, { left: (m.a + m.b) / 2 * PX + "px", top: m.at * PX - 20 + "px", transform: "translateX(-50%)" });
-    } else {
-      Object.assign(line.style, { left: m.at * PX + "px", top: m.a * PX + "px", height: (m.b - m.a) * PX + "px" });
-      Object.assign(lab.style, { left: m.at * PX + 6 + "px", top: (m.a + m.b) / 2 * PX + "px", transform: "translateY(-50%)" });
+    const c = MCOLOR[m.kind], s = m2(Math.max(0, m.d)), w = (s.length * 5.6 + 8) / z, h = 13 / z;
+    const ax = m.ax * PX, ay = m.ay * PX, bx = m.bx * PX, by = m.by * PX, mx = (ax + bx) / 2, my = (ay + by) / 2;
+    const len = Math.hypot(bx - ax, by - ay) || 1, nx = -(by - ay) / len, ny = (bx - ax) / len;
+    let b = null;
+    for (const off of [0, 9, -9, 18, -18, 27, -27]) {
+      const c2 = { x: mx + nx * off / z - w / 2, y: my + ny * off / z - h / 2 };
+      if (!boxes.some((o) => c2.x < o.x + w && c2.x + w > o.x && c2.y < o.y + h && c2.y + h > o.y)) { b = c2; break; }
     }
-    roomEl.append(line, lab);
+    b = b || { x: mx - w / 2, y: my - h / 2 }; boxes.push(b);
+    svg.insertAdjacentHTML("beforeend",
+      `<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="${c}" stroke-width="${sw}" stroke-dasharray="${4 / z} ${3 / z}"/>` +
+      `<circle cx="${bx}" cy="${by}" r="${2 / z}" fill="${c}"/>` +
+      `<g><title>Đến ${esc(m.peer)}</title><rect x="${b.x}" y="${b.y}" width="${w}" height="${h}" rx="${h / 2}" fill="#fff" stroke="${c}" stroke-width="${0.8 / z}"/>` +
+      `<text x="${b.x + w / 2}" y="${b.y + h * 0.74}" font-size="${fs}" font-weight="700" text-anchor="middle" fill="${c}">${s}</text></g>`);
   });
+  roomEl.append(svg);
 }
 
 function renderStats() {
@@ -510,7 +549,7 @@ function renderTableList() {
   const box = $("tableList"); box.innerHTML = "";
   state.tables.forEach((t) => {
     const full = t.guests.length >= t.seats, r = el("div", "li" + (isSel("table", t.id) ? " sel" : ""));
-    r.innerHTML = `<span>${t.vip ? "⭐ " : ""}${esc(t.code)}${t.company ? " · " + esc(t.company) : ""}</span><span class="pill ${full ? "ok" : "warn"}">${t.guests.length}/${t.seats}</span>`;
+    r.innerHTML = `<span>${t.group ? "🔗 " : ""}${t.vip ? "⭐ " : ""}${esc(t.code)}${t.company ? " · " + esc(t.company) : ""}</span><span class="pill ${full ? "ok" : "warn"}">${t.guests.length}/${t.seats}</span>`;
     r.onclick = (ev) => select("table", t.id, ev.shiftKey || ev.ctrlKey || ev.metaKey);
     box.append(r);
   });
@@ -531,11 +570,14 @@ function renderInspector() {
     const L = selectedTables();
     box.innerHTML = `
       <div><h3>Đã chọn ${L.length} bàn</h3><div class="meta">${L.map((x) => esc(x.code)).join(", ")}</div></div>
+      <div class="row"><button class="btn sm primary" id="mGroup">🔗 Nhóm lại (Ctrl+G)</button>${L.some((x) => x.group) ? '<button class="btn sm" id="mUngroup">⛓ Bỏ nhóm (Ctrl+Shift+G)</button>' : ""}</div>
       <div class="align-grid">${ALIGN_BUTTONS}</div>
-      <p class="hint">Kéo một bàn bất kỳ trong nhóm để di chuyển cả nhóm. Phím mũi tên dịch 0.1m (giữ Shift: 0.5m).<br>"Lối đi chuẩn" lấy theo ô Lối đi giữa bàn / giữa hàng ở cột trái.</p>
+      <p class="hint">Kéo một bàn bất kỳ trong nhóm để di chuyển cả nhóm (giữ Alt khi kéo để chỉ dời 1 bàn). Phím mũi tên dịch 0.1m (giữ Shift: 0.5m).<br>"Lối đi chuẩn" lấy theo ô Lối đi giữa bàn / giữa hàng ở cột trái.</p>
       <button class="btn sm" id="mClear">Bỏ chọn</button>`;
     box.querySelectorAll("[data-align]").forEach((b) => (b.onclick = () => alignTables(b.dataset.align)));
     $("mClear").onclick = () => { clearSel(); render(); };
+    $("mGroup").onclick = groupSelected;
+    if ($("mUngroup")) $("mUngroup").onclick = ungroupSelected;
     return;
   }
   if (t) {
@@ -558,6 +600,11 @@ function renderInspector() {
       </div>
       <div class="row"><button class="btn sm" id="iRow">Chọn cả hàng ${t.row} để gióng</button>${t.moved ? '<button class="btn sm" id="iAuto">↺ Về vị trí tự động</button>' : ""}</div>`;
     $("iRow").onclick = () => selectMany(state.tables.filter((x) => x.row === t.row).map((x) => x.id));
+    if (t.group) {
+      box.insertAdjacentHTML("beforeend", `<div class="row"><button class="btn sm" id="iSelGroup">🔗 Chọn cả nhóm</button><button class="btn sm" id="iLeave">Tách bàn khỏi nhóm</button></div>`);
+      $("iSelGroup").onclick = () => selectMany(groupOf(t).map((x) => x.id));
+      $("iLeave").onclick = () => { t.group = null; cleanGroups(); render(); save(); toast(`Đã tách ${t.code} khỏi nhóm`); };
+    }
     if ($("iAuto")) $("iAuto").onclick = () => alignTables("auto");
     const apply = () => {
       t.code = $("iCode").value.trim() || t.code;
@@ -622,6 +669,25 @@ function select(type, id, add = false) {
   } else { state.multi.clear(); state.sel = { type, id }; }
   render();
 }
+const groupOf = (t) => t?.group ? state.tables.filter((x) => x.group === t.group) : [];
+function expandGroups(ids) {   // khi chọn 1 bàn thuộc nhóm thì lấy luôn cả nhóm
+  const out = new Set(ids);
+  ids.forEach((id) => groupOf(state.tables.find((t) => t.id === id)).forEach((x) => out.add(x.id)));
+  return [...out];
+}
+function groupSelected() {
+  const L = selectedTables(); if (L.length < 2) return toast("Chọn từ 2 bàn trở lên để nhóm");
+  const g = uid("g"); L.forEach((t) => (t.group = g));
+  render(); save(); toast(`Đã nhóm ${L.length} bàn — bấm 1 bàn là chọn cả nhóm`);
+}
+function ungroupSelected() {
+  const L = selectedTables().filter((t) => t.group); if (!L.length) return toast("Các bàn đang chọn không thuộc nhóm nào");
+  L.forEach((t) => (t.group = null)); render(); save(); toast(`Đã bỏ nhóm ${L.length} bàn`);
+}
+function cleanGroups() {   // nhóm chỉ còn 1 bàn thì tự giải tán
+  const n = {}; state.tables.forEach((t) => t.group && (n[t.group] = (n[t.group] || 0) + 1));
+  state.tables.forEach((t) => { if (t.group && n[t.group] < 2) t.group = null; });
+}
 function selectMany(ids) {
   state.multi = new Set(ids);
   if (state.multi.size === 1) { state.sel = { type: "table", id: ids[0] }; state.multi.clear(); }
@@ -635,7 +701,11 @@ function startDrag(ev, type, obj, node, w, h) {
   const add = ev.shiftKey || ev.ctrlKey || ev.metaKey;
   const sx = ev.clientX, sy = ev.clientY, r = room(), F = foot();
   // Kéo cả nhóm nếu bàn đang nằm trong nhóm được chọn
-  const group = (type === "table" && isMulti() && state.multi.has(obj.id)) ? selectedTables() : [obj];
+  if (type === "table" && obj.group && !ev.altKey && !add && !(isMulti() && state.multi.has(obj.id))) {
+    state.multi = new Set(groupOf(obj).map((t) => t.id)); state.sel = { type, id: obj.id };
+  }
+  const group = (type === "table" && isMulti() && state.multi.has(obj.id) && !ev.altKey) ? selectedTables() : [obj];
+  const alt = ev.altKey;
   const items = group.map((g) => ({ g, ox: g.x, oy: g.y, w: type === "table" ? F : g.w, h: type === "table" ? F : g.h,
     node: g === obj ? node : roomEl.querySelector(`[data-id="${g.id}"]`) }));
   const base = items.find((it) => it.g === obj);
@@ -671,7 +741,11 @@ function startDrag(ev, type, obj, node, w, h) {
   };
   const onUp = () => {
     window.removeEventListener("pointermove", onMove); window.removeEventListener("pointerup", onUp);
-    if (!moved) return select(type, obj.id, add);
+    if (!moved) {
+      if (type === "table" && obj.group && !alt && !add) return selectMany(groupOf(obj).map((t) => t.id));
+      if (type === "table" && add && obj.group && !alt) return selectMany(expandGroups([...selectedTables().map((t) => t.id), obj.id]));
+      return select(type, obj.id, add);
+    }
     if (type === "table") group.forEach((g) => (g.moved = true));
     if (group.length === 1) { state.multi.clear(); state.sel = { type, id: obj.id }; }
     render(); save();
@@ -725,7 +799,7 @@ function removeTable(id) {
   const t = state.tables.find((x) => x.id === id);
   if (t.guests.length && !confirm(`${t.code} đang có ${t.guests.length} khách. Vẫn xóa?`)) return;
   state.tables = state.tables.filter((x) => x.id !== id);
-  syncPatternFromTables(); clearSel(); render(); save(); toast("Đã xóa " + t.code);
+  cleanGroups(); syncPatternFromTables(); clearSel(); render(); save(); toast("Đã xóa " + t.code);
 }
 function addEq(spec) {
   const r = room(), n = state.eqs.length;
@@ -802,7 +876,7 @@ roomEl.addEventListener("pointerdown", (e) => {
     window.removeEventListener("pointermove", onMove); window.removeEventListener("pointerup", onUp);
     if (!dragged) { clearSel(); return render(); }
     const ids = state.tables.filter((t) => t.x >= R.l && t.x <= R.r && t.y >= R.t && t.y <= R.b).map((t) => t.id);
-    selectMany([...new Set([...keep, ...ids])]);
+    selectMany(expandGroups([...new Set([...keep, ...ids])]));
     if (ids.length) toast(`Đã chọn ${selectedTables().length} bàn`);
   };
   window.addEventListener("pointermove", onMove); window.addEventListener("pointerup", onUp);
@@ -1065,6 +1139,7 @@ document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveFile(e.shiftKey); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") { e.preventDefault(); openFile(); return; }
   if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "g") { e.preventDefault(); return e.shiftKey ? ungroupSelected() : groupSelected(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") { e.preventDefault(); return selectMany(state.tables.map((t) => t.id)); }
   if (e.key === "Escape" && state.sel) { clearSel(); render(); }
   const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
